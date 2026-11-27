@@ -4,8 +4,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.routes.employees import router as employees_router
+from backend.app.routes.onboarding_plans import router as onboarding_plans_router
+from backend.app.routes.tasks import router as tasks_router
 
 app = FastAPI()
+app.include_router(employees_router)
+app.include_router(onboarding_plans_router)
+app.include_router(tasks_router)
 
 
 @app.get("/health")
