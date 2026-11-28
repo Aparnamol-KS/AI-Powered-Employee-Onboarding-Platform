@@ -1,0 +1,37 @@
+{
+  "role": "AI Engineer",
+  "department": "AI Engineering",
+  "plan_title": "AI Engineer - First Week",
+  "tasks": [
+    {
+      "key": "workstation_setup",
+      "title": "Set up your development workstation",
+      "description": "Confirm your company account and install the standard development tools.",
+      "depends_on": null
+    },
+    {
+      "key": "python_environment",
+      "title": "Prepare the Python environment",
+      "description": "Install the project Python version and verify the existing environment setup.",
+      "depends_on": "workstation_setup"
+    },
+    {
+      "key": "ai_project_orientation",
+      "title": "Review the AI project workflow",
+      "description": "Learn how the application connects model-backed features to its API and data.",
+      "depends_on": "python_environment"
+    },
+    {
+      "key": "run_baseline",
+      "title": "Run the existing baseline workflow",
+      "description": "Run the available example or test workflow and record the expected output.",
+      "depends_on": "ai_project_orientation"
+    },
+    {
+      "key": "review_data_guidance",
+      "title": "Review data handling and evaluation guidance",
+      "description": "Find the project guidance for data use, evaluation, and documenting results.",
+      "depends_on": "run_baseline"
+    }
+  ]
+}

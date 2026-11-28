@@ -1,0 +1,37 @@
+{
+  "role": "Backend Developer",
+  "department": "Engineering",
+  "plan_title": "Backend Developer - First Week",
+  "tasks": [
+    {
+      "key": "workstation_setup",
+      "title": "Set up your development workstation",
+      "description": "Confirm your company account and install the standard development tools.",
+      "depends_on": null
+    },
+    {
+      "key": "python_setup",
+      "title": "Install Python and project dependencies",
+      "description": "Install the project Python version and prepare its virtual environment.",
+      "depends_on": "workstation_setup"
+    },
+    {
+      "key": "repository_orientation",
+      "title": "Explore the backend repository",
+      "description": "Review the application structure, API modules, and project instructions.",
+      "depends_on": "python_setup"
+    },
+    {
+      "key": "run_application",
+      "title": "Run the application and backend tests",
+      "description": "Start the local API and run its tests to confirm your setup works.",
+      "depends_on": "repository_orientation"
+    },
+    {
+      "key": "review_api_flow",
+      "title": "Trace one API request through the backend",
+      "description": "Follow a request from its route through the service and database layers.",
+      "depends_on": "run_application"
+    }
+  ]
+}

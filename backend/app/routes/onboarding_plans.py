@@ -4,10 +4,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.app.database import get_db
 from backend.app.models import Employee, OnboardingPlan
+from backend.app.models import Task
 from backend.app.schemas.onboarding_plan import (
     OnboardingPlanCreate,
     OnboardingPlanDetailResponse,
     OnboardingPlanResponse,
+)
+from backend.app.services.plan_templates import (
+    TemplateConfigurationError,
+    UnsupportedRoleError,
+    find_template,
 )
 
 router = APIRouter(tags=["onboarding plans"])
@@ -77,3 +83,71 @@ def get_onboarding_plan(
         )
 
     return plan
+
+
+@router.post(
+    "/employees/{employee_id}/plans/generate",
+    response_model=OnboardingPlanDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_onboarding_plan(
+    employee_id: int,
+    db: Session = Depends(get_db),
+) -> OnboardingPlan:
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found.",
+        )
+
+    try:
+        template = find_template(employee.role, employee.department)
+    except UnsupportedRoleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No onboarding template is available for this employee.",
+        ) from exc
+    except TemplateConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Onboarding template configuration is invalid.",
+        ) from exc
+
+    plan = OnboardingPlan(employee_id=employee.id, title=template.plan_title)
+    task_ids: dict[str, int] = {}
+
+    try:
+        db.add(plan)
+        db.flush()
+
+        for position, template_task in enumerate(template.tasks, start=1):
+            task = Task(
+                plan_id=plan.id,
+                title=template_task.title,
+                description=template_task.description,
+                position=position,
+                depends_on_task_id=(
+                    task_ids[template_task.depends_on]
+                    if template_task.depends_on is not None
+                    else None
+                ),
+            )
+            db.add(task)
+            db.flush()
+            task_ids[template_task.key] = task.id
+
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to create onboarding plan.",
+        ) from exc
+
+    statement = (
+        select(OnboardingPlan)
+        .options(selectinload(OnboardingPlan.tasks))
+        .where(OnboardingPlan.id == plan.id)
+    )
+    return db.scalar(statement)
