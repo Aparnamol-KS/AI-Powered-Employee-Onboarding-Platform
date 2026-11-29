@@ -10,6 +10,7 @@ dependencies = [
     "groq==1.7.0",
     "psycopg[binary]>=3.3.9",
     "pypdf>=7.2,<8",
+    "python-dotenv>=1.2.4",
     "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.9",
     "uvicorn>=0.54.0",
