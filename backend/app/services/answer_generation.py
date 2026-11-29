@@ -91,8 +91,10 @@ class AnswerGenerationService:
             "question is supported, answer only that part and clearly state what cannot be "
             "established. Similarity scores are not evidence and are not provided. Cite only "
             "passage IDs that directly support the answer. Return exactly one JSON object with "
-            "the fields status (answered or insufficient_context), answer (string), and "
-            "source_ids (array of supplied passage ID strings). Do not return source metadata."
+            "the fields status (answered or insufficient_context), answer (a non-empty string "
+            "for both statuses), and source_ids (array of supplied passage ID strings). For "
+            "insufficient_context, use a brief abstention sentence in answer. Do not return "
+            "source metadata."
         )
         context = {
             "question": question,
@@ -177,8 +179,6 @@ class AnswerGenerationService:
         source_ids = response["source_ids"]
         if status not in ("answered", "insufficient_context"):
             raise AnswerGenerationError("Groq returned an invalid answer status.")
-        if not isinstance(answer, str) or not answer.strip():
-            raise AnswerGenerationError("Groq returned an invalid answer field.")
         if not isinstance(source_ids, list) or not all(
             isinstance(source_id, str) and source_id for source_id in source_ids
         ):
@@ -197,6 +197,8 @@ class AnswerGenerationService:
                 status="insufficient_context",
                 sources=[],
             )
+        if not isinstance(answer, str) or not answer.strip():
+            raise AnswerGenerationError("Groq returned an invalid answer field.")
         if not unique_source_ids:
             raise AnswerGenerationError(
                 "An answered response must cite at least one supplied passage."

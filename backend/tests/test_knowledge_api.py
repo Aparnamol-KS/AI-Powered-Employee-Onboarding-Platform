@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -218,15 +219,47 @@ def test_retrieval_failure_returns_safe_error_and_skips_answer_generation(
 
 def test_answer_generation_failure_returns_safe_upstream_error(
     api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     client, _, answer_service = api_client
-    answer_service.error = AnswerGenerationError("internal provider detail")
+    try:
+        raise RuntimeError("mock upstream transport failure")
+    except RuntimeError as cause:
+        answer_service.error = AnswerGenerationError("The Groq API request failed.")
+        answer_service.error.__cause__ = cause
+
+    caplog.set_level(logging.ERROR, logger=knowledge_route.__name__)
 
     response = client.post("/knowledge/ask", json={"question": "A valid question?"})
 
     assert response.status_code == 502
     assert response.json() == {"detail": "Answer generation failed."}
-    assert "internal provider detail" not in response.text
+    assert "Knowledge answer generation failed." in caplog.text
+    assert "mock upstream transport failure" in caplog.text
+    assert any(record.exc_info for record in caplog.records)
+    assert "A valid question?" not in caplog.text
+    assert "A teammate must approve the pull request." not in caplog.text
+
+
+def test_unexpected_answer_generation_error_is_logged_and_safe(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _, answer_service = api_client
+    answer_service.error = RuntimeError("unexpected internal failure")
+    caplog.set_level(logging.ERROR, logger=knowledge_route.__name__)
+
+    response = client.post("/knowledge/ask", json={"question": "A valid question?"})
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "The knowledge assistant request failed."}
+    assert (
+        "Unexpected Knowledge Assistant failure during answer generation."
+        in caplog.text
+    )
+    assert "unexpected internal failure" in caplog.text
+    assert "A valid question?" not in caplog.text
+    assert "A teammate must approve the pull request." not in caplog.text
 
 
 def test_missing_groq_configuration_returns_service_unavailable(

@@ -53,7 +53,7 @@ def make_result(
 
 def fake_client_for(
     status: str = "answered",
-    answer: str = "Use the documented process.",
+    answer: str | None = "Use the documented process.",
     source_ids: list[str] | None = None,
     **extra_fields: Any,
 ) -> FakeGroqClient:
@@ -125,6 +125,34 @@ def test_insufficient_context_returns_explicit_abstention_without_sources() -> N
     assert response.answer == ABSTENTION_ANSWER
     assert response.status == "insufficient_context"
     assert response.sources == []
+    assert "non-empty string for both statuses" in client.calls[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("answer", [None, "", " \t\n"])
+def test_insufficient_context_normalizes_null_or_blank_answer(answer: str | None) -> None:
+    client = fake_client_for(
+        status="insufficient_context",
+        answer=answer,
+        source_ids=["P1"],
+    )
+
+    response = AnswerGenerationService(groq_client=client).generate_answer(
+        "Question?", [make_result("A passage that does not support the answer.")]
+    )
+
+    assert response.answer == ABSTENTION_ANSWER
+    assert response.status == "insufficient_context"
+    assert response.sources == []
+
+
+@pytest.mark.parametrize("answer", [None, "", " \t\n"])
+def test_answered_response_still_rejects_null_or_blank_answer(answer: str | None) -> None:
+    client = fake_client_for(status="answered", answer=answer, source_ids=["P1"])
+
+    with pytest.raises(AnswerGenerationError, match="invalid answer field"):
+        AnswerGenerationService(groq_client=client).generate_answer(
+            "Question?", [make_result("A supporting passage.")]
+        )
 
 
 def test_blank_question_is_rejected_before_api_call() -> None:

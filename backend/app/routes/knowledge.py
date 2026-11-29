@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +15,7 @@ from backend.app.services.answer_generation import (
 from backend.app.services.vector_store import VectorStore, VectorStoreError
 
 TOP_K = 3
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -45,6 +47,7 @@ def ask_knowledge(
     try:
         search_results = vector_store.search(request.question, top_k=TOP_K)
     except Exception as exc:
+        logger.exception("Knowledge retrieval failed.")
         raise HTTPException(
             status_code=503,
             detail="Knowledge retrieval is unavailable.",
@@ -53,16 +56,23 @@ def ask_knowledge(
     try:
         generated = answer_service.generate_answer(request.question, search_results)
     except MissingGroqAPIKeyError as exc:
+        logger.error(
+            "Answer generation is unavailable because GROQ_API_KEY is not configured."
+        )
         raise HTTPException(
             status_code=503,
             detail="Answer generation is not configured.",
         ) from exc
     except AnswerGenerationError as exc:
+        logger.exception("Knowledge answer generation failed.")
         raise HTTPException(
             status_code=502,
             detail="Answer generation failed.",
         ) from exc
     except Exception as exc:
+        logger.exception(
+            "Unexpected Knowledge Assistant failure during answer generation."
+        )
         raise HTTPException(
             status_code=500,
             detail="The knowledge assistant request failed.",
