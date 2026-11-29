@@ -1,0 +1,242 @@
+[
+  {
+    "case_id": "git-feature-branch",
+    "question": "What branch should I use for a new feature?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Use feature/<ticket-id>-<short-description>, starting from the current main branch.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "python-install-dependencies",
+    "question": "How do I install the project dependencies?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Run uv sync from the project root to create or synchronize the local environment and install project dependencies.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "pull-request-approvals",
+    "question": "How many approvals are needed before merging a pull request?",
+    "expected_source": "code_review.md",
+    "expected_information": "At least one approval from a teammate other than the pull request author is required.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "planned-leave-request",
+    "question": "How should I request planned leave?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Submit dates and a handoff note in the internal people portal; wait until the request is marked approved.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "onboarding-account-help",
+    "question": "Who should I contact if my onboarding account is not ready?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "Open a support request in the internal help portal and select the Onboarding Support queue.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "git-commit-summary",
+    "question": "How should I describe each saved change in version control?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Use small commits, each describing one meaningful step with a short summary.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "git-pull-request-details",
+    "question": "What information belongs in the pull request description?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Include a summary of the change and the checks that were run.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "git-cleanup-after-merge",
+    "question": "What should I do with my feature branch once the change is integrated?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Remove the feature branch after merging.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap"
+  },
+  {
+    "case_id": "review-self-approval",
+    "question": "Can I provide the approval that allows my own pull request to merge?",
+    "expected_source": "code_review.md",
+    "expected_information": "The author cannot approve their own pull request; an approval from another teammate is required.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "review-respond-to-comments",
+    "question": "A teammate left requested changes. What should I do next?",
+    "expected_source": "code_review.md",
+    "expected_information": "Make the requested change or explain the reasoning in the discussion, and respond to review comments.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "review-merge-conditions",
+    "question": "When is a change ready to be merged?",
+    "expected_source": "code_review.md",
+    "expected_information": "Required approval is recorded, review comments are resolved or discussed, and automated checks pass.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "python-supported-version",
+    "question": "Which Python release does the sample project use?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Python 3.12.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "python-isolated-packages",
+    "question": "How can I keep project libraries separate from the computer's system Python?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Keep project packages in the local .venv rather than installing them into system Python.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap"
+  },
+  {
+    "case_id": "python-run-tests",
+    "question": "What command checks the backend changes?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Run uv run pytest -v from the project root.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "leave-request-notice",
+    "question": "How far ahead should I submit a planned time-off request?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Submit it as early as practical, preferably at least five working days before the requested start date.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "leave-unexpected-absence",
+    "question": "I cannot work today unexpectedly. What should I do?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Notify the manager through the team's agreed internal contact channel as soon as practical, then record the absence in the people portal when able to return.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "leave-attendance-recording",
+    "question": "Where and when do I log that I worked my normal day?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Record normal attendance in the people portal by the end of each workday.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap"
+  },
+  {
+    "case_id": "leave-holiday-calendar",
+    "question": "How can I find out which days the team observes as holidays?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Check the internal holiday calendar in the people portal.",
+    "answerable": true,
+    "question_type": "paraphrase"
+  },
+  {
+    "case_id": "onboarding-first-day-accounts",
+    "question": "Which work systems should I confirm I can sign into on day one?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "The company identity account, team issue tracker, and internal documentation portal.",
+    "answerable": true,
+    "question_type": "direct"
+  },
+  {
+    "case_id": "onboarding-access-request-details",
+    "question": "What should I include when asking for permission to use a system?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "Name the system, explain the work need, and select the manager as approver.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap"
+  },
+  {
+    "case_id": "parental-leave-days",
+    "question": "How many paid parental-leave days does the company provide?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not state a paid parental-leave entitlement or number of days.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "expense-reimbursement",
+    "question": "What is the process for expense reimbursement?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not describe an expense reimbursement process.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "annual-leave-allowance",
+    "question": "How many annual leave days are granted to each employee?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide does not state an annual leave allowance.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "leave-carryover",
+    "question": "Can unused leave be carried into the next year?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide does not describe leave carryover.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "absence-medical-documentation",
+    "question": "Do I need to provide a doctor's note after an unexpected absence?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not specify medical documentation requirements for an absence.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "access-request-response-time",
+    "question": "How long does it usually take for a manager to approve an access request?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide explains how to submit an access request but gives no approval timeline.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "vpn-hostname",
+    "question": "What VPN server address should I configure for remote development?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not provide a VPN hostname or remote-access configuration.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "company-laptop-provisioning",
+    "question": "Which laptop model does the company issue to new developers?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide does not specify laptop models or equipment provisioning.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "holiday-pay-status",
+    "question": "Are the holidays in the internal calendar paid company holidays?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide says where to find observed holidays but does not state pay treatment.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  },
+  {
+    "case_id": "onboarding-account-ready-time",
+    "question": "How many hours before the first day will all required accounts be ready?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide does not promise account provisioning timing.",
+    "answerable": false,
+    "question_type": "hard_negative"
+  }
+]

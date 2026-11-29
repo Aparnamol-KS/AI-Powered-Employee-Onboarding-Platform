@@ -40,3 +40,7 @@ AGENTS.md
 
 .pytest_cache
 .env
+
+# Generated local vector-store snapshots
+data/vector_store/
+data/evaluation/runs/

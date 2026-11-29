@@ -1,0 +1,478 @@
+[
+  {
+    "case_id": "git-feature-branch",
+    "question": "What branch should I use for a new feature?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Use feature/<ticket-id>-<short-description>, starting from the current main branch.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "python-install-dependencies",
+    "question": "How do I install the project dependencies?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Run uv sync from the project root to create or synchronize the local environment and install project dependencies.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "pull-request-approvals",
+    "question": "How many approvals are needed before merging a pull request?",
+    "expected_source": "code_review.md",
+    "expected_information": "At least one approval from a teammate other than the pull request author is required.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "planned-leave-request",
+    "question": "How should I request planned leave?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Submit the start and end dates and a short handoff note in the People Portal, check the request status, and wait until it is marked approved. The guide recommends submitting preferably at least five working days ahead as a planning preference, not a guaranteed approval deadline.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Terminology and procedure clarified by the expanded guide: People Portal, request status, handoff note, and qualified five-working-day preference."
+  },
+  {
+    "case_id": "onboarding-account-help",
+    "question": "Who should I contact if my onboarding account is not ready?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "For a blocked onboarding account or checklist step, open a Help Portal request in the Onboarding Support queue, include the system and sanitized error/status, and tell the manager if work is blocked. Use Access Portal for permission grants instead.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Expected information expanded to reflect the explicit distinction between onboarding support and formal system access requests."
+  },
+  {
+    "case_id": "git-commit-summary",
+    "question": "How should I describe each saved change in version control?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Use small commits, each describing one meaningful step with a short summary.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "git-pull-request-details",
+    "question": "What information belongs in the pull request description?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "Include the purpose and a summary of the change, list the checks actually run, and link the relevant tracker item when one exists.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Expanded Git and review guides add purpose, linked work item, limitations, and accurate verification details to the original summary-and-checks expectation."
+  },
+  {
+    "case_id": "git-cleanup-after-merge",
+    "question": "What should I do with my feature branch once the change is integrated?",
+    "expected_source": "git_workflow.md",
+    "expected_information": "After confirming the pull request is merged and no contributor still needs the branch, remove the remote feature branch through the repository controls and delete the local branch; keep main and release branches.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "The expanded guide specifies remote and local cleanup, and cautions not to delete a branch before merge or while another contributor uses it."
+  },
+  {
+    "case_id": "review-self-approval",
+    "question": "Can I provide the approval that allows my own pull request to merge?",
+    "expected_source": "code_review.md",
+    "expected_information": "The author cannot approve their own pull request; an approval from another teammate is required.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "review-respond-to-comments",
+    "question": "A teammate left requested changes. What should I do next?",
+    "expected_source": "code_review.md",
+    "expected_information": "Make the requested correction or reply with a reasoned explanation of the alternative. Refer to the updated commit or lines, and resolve the comment only when the reviewer can verify the change.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Expanded review guidance clarifies acceptable response and resolution behavior."
+  },
+  {
+    "case_id": "review-merge-conditions",
+    "question": "When is a change ready to be merged?",
+    "expected_source": "code_review.md",
+    "expected_information": "The pull request targets the intended base, has at least one approval from a teammate other than its author, has blocking comments resolved or explicitly agreed, and passes required automated checks.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Expanded review and Git guides make the intended base and distinction between blocking comments and agreed discussion explicit."
+  },
+  {
+    "case_id": "python-supported-version",
+    "question": "Which Python release does the sample project use?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Python 3.12.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "python-isolated-packages",
+    "question": "How can I keep project libraries separate from the computer's system Python?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Keep project packages in the local .venv rather than installing them into system Python.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "python-run-tests",
+    "question": "What command checks the backend changes?",
+    "expected_source": "python_setup.md",
+    "expected_information": "Run uv run pytest -v from the project root.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "leave-request-notice",
+    "question": "How far ahead should I submit a planned time-off request?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Submit planned leave as early as practical, preferably at least five working days before the start date. This is a planning preference, not a guaranteed approval deadline.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "The revised wording preserves the guide's exact working-day unit and its qualification that the lead time is only a preference."
+  },
+  {
+    "case_id": "leave-unexpected-absence",
+    "question": "I cannot work today unexpectedly. What should I do?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Notify the manager through the team's agreed internal channel as soon as practical (or the team lead/designated backup if the manager is unavailable); when able to return, record the absence and correct affected attendance in the People Portal.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Expanded guide adds the backup contact and follow-up record/correction steps."
+  },
+  {
+    "case_id": "leave-attendance-recording",
+    "question": "Where and when do I log that I worked my normal day?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Record normal attendance in the people portal by the end of each workday.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "leave-holiday-calendar",
+    "question": "How can I find out which days the team observes as holidays?",
+    "expected_source": "leave_attendance.md",
+    "expected_information": "Check the People Portal's internal holiday calendar for the dates observed by the employee's team; calendars can differ by team. The guide does not state whether those dates are paid holidays.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Expanded guide clarifies team-specific calendars and expressly separates observed dates from pay treatment."
+  },
+  {
+    "case_id": "onboarding-first-day-accounts",
+    "question": "Which work systems should I confirm I can sign into on day one?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "Confirm access to the company identity account, team issue tracker, internal documentation portal/Engineering Handbook, role-required source-code repository if assigned for day one, and team calendar and communication channels needed for scheduled work.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "The expanded first-day checklist includes additional systems beyond the three in the earlier expected-information field."
+  },
+  {
+    "case_id": "onboarding-access-request-details",
+    "question": "What should I include when asking for permission to use a system?",
+    "expected_source": "employee_onboarding.md",
+    "expected_information": "In the Access Portal, name the system, explain the work need, select the manager as approver, and request only the smallest permission scope needed for assigned work.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "The expanded access procedure adds least-privilege scope while preserving the original required fields."
+  },
+  {
+    "case_id": "parental-leave-days",
+    "question": "How many paid parental-leave days does the company provide?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not state a paid parental-leave entitlement or number of days.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "expense-reimbursement",
+    "question": "What is the process for expense reimbursement?",
+    "expected_source": "expense_policy.md",
+    "expected_information": "Before committing to travel, training, recurring subscriptions, or a single purchase above 500 Sample Dollars, obtain written approval from the manager and budget owner. Submit an itemized report in the Expense Portal within 30 calendar days of purchase or the end of the work trip, whichever is later, including the required receipt and work-purpose details. Reports require manager and Finance approval, plus budget-owner approval for purchases above 500 Sample Dollars. Approved reports enter the next scheduled sample reimbursement cycle, with no guaranteed payment date.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Classification and source change: the newly added expense guide documents submission, review, and reimbursement steps. It does not guarantee a payment date."
+  },
+  {
+    "case_id": "annual-leave-allowance",
+    "question": "How many annual leave days are granted to each employee?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide does not state an annual leave allowance.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "leave-carryover",
+    "question": "Can unused leave be carried into the next year?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide does not describe leave carryover.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "absence-medical-documentation",
+    "question": "Do I need to provide a doctor's note after an unexpected absence?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not specify medical documentation requirements for an absence.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "access-request-response-time",
+    "question": "How long does it usually take for a manager to approve an access request?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide explains how to submit an access request but gives no approval timeline.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "vpn-hostname",
+    "question": "What VPN server address should I configure for remote development?",
+    "expected_source": null,
+    "expected_information": "The sample documents do not provide a VPN hostname or remote-access configuration.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "company-laptop-provisioning",
+    "question": "Which laptop model does the company issue to new developers?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide does not specify laptop models or equipment provisioning.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "holiday-pay-status",
+    "question": "Are the holidays in the internal calendar paid company holidays?",
+    "expected_source": null,
+    "expected_information": "The sample leave guide says where to find observed holidays but does not state pay treatment.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "onboarding-account-ready-time",
+    "question": "How many hours before the first day will all required accounts be ready?",
+    "expected_source": null,
+    "expected_information": "The onboarding guide does not promise account provisioning timing.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The current expected answer remains supported by the cited document."
+  },
+  {
+    "case_id": "v2-security-password-storage",
+    "question": "Where should I keep the password for a work account?",
+    "expected_source": "security_policy.md",
+    "expected_information": "Use the password manager approved for the Sample Company environment; do not put credentials in code, tickets, chat, screenshots, shell history, or documents.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Passwords and account recovery.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-security-unexpected-mfa",
+    "question": "A sign-in approval prompt appeared when I was not logging in. What should I do?",
+    "expected_source": "security_policy.md",
+    "expected_information": "Deny an unexpected MFA prompt and report it through the Help Portal Security Incident queue; do not approve it to clear the notification.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Multi-factor authentication.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-security-unclear-classification",
+    "question": "I cannot tell how restricted a file is. How should I handle it while I check?",
+    "expected_source": "security_policy.md",
+    "expected_information": "Treat a file with unclear classification as confidential until its owner clarifies it.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Information classification.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-security-contact-email",
+    "question": "What email address should I use to report a security incident?",
+    "expected_source": null,
+    "expected_information": "The documents direct employees to the Help Portal Security Incident queue and mention an internal security directory, but do not provide a specific reporting email address.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "The exact email address is absent; the supported reporting route is the Help Portal queue.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-remote-collaboration-window",
+    "question": "When is the sample team's shared collaboration window?",
+    "expected_source": "remote_work_policy.md",
+    "expected_information": "The sample collaboration window is 10:00 a.m. to 3:00 p.m. in the team's local time zone; it does not mean all employees have identical schedules.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Working hours and availability.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-remote-handoff-details",
+    "question": "What should I leave behind so a colleague in another time zone can continue my work?",
+    "expected_source": "remote_work_policy.md",
+    "expected_information": "A useful handoff records current status, the last completed step, next action, relevant issue or document links, risks, and who owns the next decision.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Remote collaboration and handoffs.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-remote-home-office-allowance",
+    "question": "How much does the company reimburse employees for a home-office setup?",
+    "expected_source": null,
+    "expected_information": "The remote-work guide explicitly does not specify a home-office allowance or equipment entitlement.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "No allowance amount is stated; the guide explicitly excludes this detail.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-expense-advance-approval",
+    "question": "Which purchases need written approval before I spend the money?",
+    "expected_source": "expense_policy.md",
+    "expected_information": "Travel, training, recurring subscriptions, and a single purchase above 500 Sample Dollars require written approval from the manager and budget owner before commitment.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Eligible and ineligible expenses and Before making a purchase.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-expense-submission-window",
+    "question": "How long do I have to file a work expense after a purchase or trip?",
+    "expected_source": "expense_policy.md",
+    "expected_information": "Submit the report within 30 calendar days of purchase or the end of the work trip, whichever is later, and include the required details and receipt.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Submit an expense report.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-expense-payment-timing",
+    "question": "After an expense is approved, when should I expect reimbursement?",
+    "expected_source": "expense_policy.md",
+    "expected_information": "After the required approvals, the report enters the next scheduled sample reimbursement cycle; the guide does not guarantee a particular payment date.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Reimbursement and rejected expenses, with no guaranteed payment date.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-growth-review-cycle",
+    "question": "In which months are the two structured Growth Reviews usually held?",
+    "expected_source": "performance_reviews.md",
+    "expected_information": "The sample company holds a midyear conversation in June and a year-end conversation in December; dates may shift and current cycle dates are in the People Portal.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Review cycle and purpose.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-growth-self-assessment",
+    "question": "What should I cover in my self-review before meeting with my manager?",
+    "expected_source": "performance_reviews.md",
+    "expected_information": "Summarize goal progress with examples, contributions outside goals, challenges or changed priorities, skills to develop and needed support, and questions for discussion; use the cycle instructions for the due date.",
+    "answerable": true,
+    "question_type": "paraphrase",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Employee self-assessment.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-performance-raise-formula",
+    "question": "What formula determines the salary increase from a Growth Review?",
+    "expected_source": null,
+    "expected_information": "The review guide does not describe compensation decisions or a salary-increase formula.",
+    "answerable": false,
+    "question_type": "hard_negative",
+    "audit_classification": "unanswerable",
+    "audit_reason": "Compensation decisions are explicitly outside the scope of the review guide.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-engineering-test-expectations",
+    "question": "What should backend tests cover when behavior changes?",
+    "expected_source": "engineering_standards.md",
+    "expected_information": "Add tests for changed behavior, including normal success and the most important failure path; isolate temporary files/test databases and mock expensive models or external services in unit tests.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Testing expectations.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-engineering-schema-change-safety",
+    "question": "Before applying a database schema change, what safety step is required?",
+    "expected_source": "engineering_standards.md",
+    "expected_information": "Schema changes require a reviewed migration plan before execution; tests must use an isolated database and must not create or alter production tables.",
+    "answerable": true,
+    "question_type": "low_lexical_overlap",
+    "audit_classification": "answerable",
+    "audit_reason": "Directly stated in Database and migration safety.",
+    "question_group": "new_topics"
+  },
+  {
+    "case_id": "v2-engineering-route-schema-separation",
+    "question": "Where should endpoint definitions, API validation models, and database models live?",
+    "expected_source": "engineering_standards.md",
+    "expected_information": "Use backend/app/routes/ for endpoint definitions, backend/app/schemas/ for API validation models, and backend/app/models/ for SQLAlchemy database models.",
+    "answerable": true,
+    "question_type": "direct",
+    "audit_classification": "answerable",
+    "audit_reason": "Folder responsibilities are directly listed in Project structure.",
+    "question_group": "new_topics"
+  }
+]
