@@ -1,0 +1,261 @@
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+import backend.app.routes.knowledge as knowledge_route
+from backend.app.main import app
+from backend.app.routes.knowledge import (
+    get_answer_generation_service,
+    get_vector_store,
+)
+from backend.app.schemas.knowledge import MAX_QUESTION_LENGTH
+from backend.app.services.answer_generation import (
+    AnswerGenerationError,
+    AnswerSource,
+    GeneratedAnswer,
+    MissingGroqAPIKeyError,
+)
+from backend.app.services.document_chunker import DocumentChunk
+from backend.app.services.vector_store import SearchResult, VectorStoreError
+
+
+def make_result() -> SearchResult:
+    return SearchResult(
+        chunk=DocumentChunk(
+            text="A teammate must approve the pull request.",
+            source_path="C:/private/documents/code_review.md",
+            document_name="code_review.md",
+            page_number=None,
+            chunk_index=2,
+        ),
+        score=0.91,
+    )
+
+
+class FakeVectorStore:
+    def __init__(self, results: list[SearchResult] | None = None) -> None:
+        self.results = results if results is not None else [make_result()]
+        self.questions: list[str] = []
+        self.top_ks: list[int] = []
+        self.error: Exception | None = None
+
+    def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
+        self.questions.append(query)
+        self.top_ks.append(top_k)
+        if self.error is not None:
+            raise self.error
+        return self.results
+
+
+class FakeAnswerGenerationService:
+    def __init__(self) -> None:
+        self.results: list[list[SearchResult]] = []
+        self.questions: list[str] = []
+        self.answer = GeneratedAnswer(
+            answer="A teammate must approve the pull request.",
+            status="answered",
+            sources=[AnswerSource("code_review.md", None, 2)],
+        )
+        self.error: Exception | None = None
+
+    def generate_answer(
+        self,
+        question: str,
+        search_results: list[SearchResult],
+    ) -> GeneratedAnswer:
+        self.questions.append(question)
+        self.results.append(search_results)
+        if self.error is not None:
+            raise self.error
+        return self.answer
+
+
+@pytest.fixture
+def api_client() -> Iterator[
+    tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService]
+]:
+    vector_store = FakeVectorStore()
+    answer_service = FakeAnswerGenerationService()
+    previous_overrides = app.dependency_overrides.copy()
+    app.dependency_overrides[get_vector_store] = lambda: vector_store
+    app.dependency_overrides[get_answer_generation_service] = lambda: answer_service
+    try:
+        with TestClient(app) as client:
+            yield client, vector_store, answer_service
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous_overrides)
+
+
+def test_ask_returns_answer_and_preserves_citation_metadata(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, vector_store, answer_service = api_client
+    results = vector_store.results
+
+    response = client.post(
+        "/knowledge/ask",
+        json={"question": "What is the code review policy?"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "A teammate must approve the pull request.",
+        "status": "answered",
+        "sources": [
+            {"document_name": "code_review.md", "page_number": None, "chunk_index": 2}
+        ],
+    }
+    assert set(response.json()) == {"answer", "status", "sources"}
+    assert vector_store.questions == ["What is the code review policy?"]
+    assert vector_store.top_ks == [knowledge_route.TOP_K]
+    assert answer_service.questions == ["What is the code review policy?"]
+    assert answer_service.results[0] is results
+    assert "C:/private/documents" not in response.text
+
+
+def test_ask_returns_insufficient_context_without_sources(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, _, answer_service = api_client
+    answer_service.answer = GeneratedAnswer(
+        answer="The available documents do not contain enough information to answer this question.",
+        status="insufficient_context",
+        sources=[],
+    )
+
+    response = client.post("/knowledge/ask", json={"question": "Unsupported question?"})
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "insufficient_context"
+    assert response.json()["sources"] == []
+
+
+@pytest.mark.parametrize("question", ["", "   ", "x" * (MAX_QUESTION_LENGTH + 1)])
+def test_ask_rejects_empty_whitespace_and_overlong_questions(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+    question: str,
+) -> None:
+    client, vector_store, answer_service = api_client
+
+    response = client.post("/knowledge/ask", json={"question": question})
+
+    assert response.status_code == 422
+    assert vector_store.questions == []
+    assert answer_service.questions == []
+
+
+def test_missing_vector_index_returns_safe_service_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class MissingIndexStore:
+        def load(self) -> None:
+            raise VectorStoreError("private index path or details")
+
+    previous_overrides = app.dependency_overrides.copy()
+    app.dependency_overrides.pop(get_vector_store, None)
+    monkeypatch.setattr(knowledge_route, "VectorStore", MissingIndexStore)
+    get_vector_store.cache_clear()
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/knowledge/ask", json={"question": "A valid question?"}
+            )
+    finally:
+        get_vector_store.cache_clear()
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous_overrides)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "The knowledge index is unavailable."}
+    assert "private" not in response.text
+
+
+def test_loaded_vector_store_is_cached_and_not_reloaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class LoadableStore:
+        def __init__(self) -> None:
+            self.load_calls = 0
+
+        def load(self) -> None:
+            self.load_calls += 1
+
+    instances: list[LoadableStore] = []
+
+    def create_store() -> LoadableStore:
+        store = LoadableStore()
+        instances.append(store)
+        return store
+
+    monkeypatch.setattr(knowledge_route, "VectorStore", create_store)
+    get_vector_store.cache_clear()
+    try:
+        first = get_vector_store()
+        second = get_vector_store()
+    finally:
+        get_vector_store.cache_clear()
+
+    assert first is second
+    assert len(instances) == 1
+    assert instances[0].load_calls == 1
+
+
+def test_retrieval_failure_returns_safe_error_and_skips_answer_generation(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, vector_store, answer_service = api_client
+    vector_store.error = VectorStoreError("internal retrieval detail")
+
+    response = client.post("/knowledge/ask", json={"question": "A valid question?"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Knowledge retrieval is unavailable."}
+    assert answer_service.questions == []
+    assert "internal retrieval detail" not in response.text
+
+
+def test_answer_generation_failure_returns_safe_upstream_error(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, _, answer_service = api_client
+    answer_service.error = AnswerGenerationError("internal provider detail")
+
+    response = client.post("/knowledge/ask", json={"question": "A valid question?"})
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "Answer generation failed."}
+    assert "internal provider detail" not in response.text
+
+
+def test_missing_groq_configuration_returns_service_unavailable(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, _, answer_service = api_client
+    answer_service.error = MissingGroqAPIKeyError("GROQ_API_KEY is not configured.")
+
+    response = client.post("/knowledge/ask", json={"question": "A valid question?"})
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Answer generation is not configured."}
+
+
+def test_response_schema_validates_answer_generation_fields(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, _, answer_service = api_client
+    answer_service.answer = GeneratedAnswer(
+        answer="See page 4.",
+        status="answered",
+        sources=[AnswerSource("handbook.pdf", 4, 1)],
+    )
+
+    response = client.post("/knowledge/ask", json={"question": "Question?"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "answered"
+    assert body["sources"] == [
+        {"document_name": "handbook.pdf", "page_number": 4, "chunk_index": 1}
+    ]

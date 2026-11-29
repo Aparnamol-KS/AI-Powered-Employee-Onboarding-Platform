@@ -1,0 +1,82 @@
+from functools import lru_cache
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from backend.app.schemas.knowledge import (
+    KnowledgeAnswerResponse,
+    KnowledgeAskRequest,
+)
+from backend.app.services.answer_generation import (
+    AnswerGenerationError,
+    AnswerGenerationService,
+    MissingGroqAPIKeyError,
+)
+from backend.app.services.vector_store import VectorStore, VectorStoreError
+
+TOP_K = 3
+
+router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+
+
+@lru_cache(maxsize=1)
+def get_vector_store() -> VectorStore:
+    vector_store = VectorStore()
+    try:
+        vector_store.load()
+    except VectorStoreError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The knowledge index is unavailable.",
+        ) from exc
+    return vector_store
+
+
+@lru_cache(maxsize=1)
+def get_answer_generation_service() -> AnswerGenerationService:
+    return AnswerGenerationService()
+
+
+@router.post("/ask", response_model=KnowledgeAnswerResponse)
+def ask_knowledge(
+    request: KnowledgeAskRequest,
+    vector_store: VectorStore = Depends(get_vector_store),
+    answer_service: AnswerGenerationService = Depends(get_answer_generation_service),
+) -> KnowledgeAnswerResponse:
+    try:
+        search_results = vector_store.search(request.question, top_k=TOP_K)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Knowledge retrieval is unavailable.",
+        ) from exc
+
+    try:
+        generated = answer_service.generate_answer(request.question, search_results)
+    except MissingGroqAPIKeyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Answer generation is not configured.",
+        ) from exc
+    except AnswerGenerationError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Answer generation failed.",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="The knowledge assistant request failed.",
+        ) from exc
+
+    return KnowledgeAnswerResponse(
+        answer=generated.answer,
+        status=generated.status,
+        sources=[
+            {
+                "document_name": source.document_name,
+                "page_number": source.page_number,
+                "chunk_index": source.chunk_index,
+            }
+            for source in generated.sources
+        ],
+    )
