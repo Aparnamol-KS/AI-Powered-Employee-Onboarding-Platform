@@ -11,6 +11,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.vite/
+coverage/
 *.local
 
 # Editor directories and files
@@ -32,14 +34,33 @@ build/
 dist/
 wheels/
 *.egg-info
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+htmlcov/
 
 # Virtual environments
-.venv
+.venv/
 
 AGENTS.md
 
 .pytest_cache
 .env
+.env.*
+!.env.example
+.cache/
+.uv-cache/
+
+# Local credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Operating-system files
+Thumbs.db
+Desktop.ini
 
 # Generated local vector-store snapshots
 data/vector_store/
