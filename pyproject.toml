@@ -10,6 +10,8 @@ dependencies = [
     "faiss-cpu==1.16.0",
     "fastapi>=0.165.0",
     "groq==1.7.0",
+    "langchain-groq>=1.2.1",
+    "langgraph>=1.2.24",
     "psycopg[binary]>=3.3.9",
     "pypdf>=7.2,<8",
     "python-dotenv>=1.2.4",

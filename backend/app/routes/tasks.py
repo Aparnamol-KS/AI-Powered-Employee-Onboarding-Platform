@@ -1,12 +1,19 @@
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models import OnboardingPlan, Task
+from backend.app.models import Task
 from backend.app.schemas.task import NextTaskResponse, TaskCreate, TaskResponse
+from backend.app.services.task_service import (
+    OnboardingPlanNotFoundError,
+    PrerequisiteNotCompletedError,
+    TaskNotFoundError,
+    complete_task as complete_task_record,
+    create_task as create_task_record,
+    get_task as get_task_record,
+    list_plan_tasks as list_plan_task_records,
+    recommend_next_task as recommend_next_task_record,
+)
 
 router = APIRouter(tags=["tasks"])
 
@@ -21,75 +28,57 @@ def create_task(
     task_data: TaskCreate,
     db: Session = Depends(get_db),
 ) -> Task:
-    if db.get(OnboardingPlan, plan_id) is None:
+    try:
+        return create_task_record(
+            db,
+            plan_id,
+            title=task_data.title,
+            description=task_data.description,
+            position=task_data.position,
+        )
+    except OnboardingPlanNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Onboarding plan not found.",
-        )
-
-    task = Task(
-        plan_id=plan_id,
-        title=task_data.title,
-        description=task_data.description,
-        position=task_data.position,
-    )
-    db.add(task)
-    db.commit()
-    db.refresh(task)
-    return task
+        ) from None
 
 
 @router.get("/plans/{plan_id}/tasks", response_model=list[TaskResponse])
 def list_plan_tasks(plan_id: int, db: Session = Depends(get_db)) -> list[Task]:
-    if db.get(OnboardingPlan, plan_id) is None:
+    try:
+        return list_plan_task_records(db, plan_id)
+    except OnboardingPlanNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Onboarding plan not found.",
-        )
-
-    statement = (
-        select(Task)
-        .where(Task.plan_id == plan_id)
-        .order_by(Task.position, Task.id)
-    )
-    return list(db.scalars(statement).all())
+        ) from None
 
 
 @router.get("/tasks/{task_id}", response_model=TaskResponse)
 def get_task(task_id: int, db: Session = Depends(get_db)) -> Task:
-    task = db.get(Task, task_id)
-    if task is None:
+    try:
+        return get_task_record(db, task_id)
+    except TaskNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found.",
-        )
-
-    return task
+        ) from None
 
 
 @router.post("/tasks/{task_id}/complete", response_model=TaskResponse)
 def complete_task(task_id: int, db: Session = Depends(get_db)) -> Task:
-    task = db.get(Task, task_id)
-    if task is None:
+    try:
+        return complete_task_record(db, task_id)
+    except TaskNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Task not found.",
-        )
-
-    if task.status == "completed":
-        return task
-
-    if task.prerequisite is not None and task.prerequisite.status != "completed":
+        ) from None
+    except PrerequisiteNotCompletedError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Task cannot be completed until its prerequisite is completed.",
-        )
-
-    task.status = "completed"
-    task.completed_at = datetime.now(timezone.utc)
-    db.commit()
-    db.refresh(task)
-    return task
+        ) from None
 
 
 @router.get("/plans/{plan_id}/tasks/next", response_model=NextTaskResponse)
@@ -97,23 +86,11 @@ def recommend_next_task(
     plan_id: int,
     db: Session = Depends(get_db),
 ) -> NextTaskResponse:
-    if db.get(OnboardingPlan, plan_id) is None:
+    try:
+        task = recommend_next_task_record(db, plan_id)
+    except OnboardingPlanNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Onboarding plan not found.",
-        )
-
-    statement = (
-        select(Task)
-        .where(
-            Task.plan_id == plan_id,
-            Task.status == "pending",
-            or_(
-                Task.depends_on_task_id.is_(None),
-                Task.prerequisite.has(Task.status == "completed"),
-            ),
-        )
-        .order_by(Task.position, Task.id)
-        .limit(1)
-    )
-    return NextTaskResponse(task=db.scalar(statement))
+        ) from None
+    return NextTaskResponse(task=task)
