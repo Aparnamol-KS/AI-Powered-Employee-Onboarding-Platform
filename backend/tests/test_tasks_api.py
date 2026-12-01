@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,8 +8,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base, get_db
+from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import Task
+from backend.app.models import ManagerAssignment, OnboardingPlan, Task, User
 
 
 @pytest.fixture
@@ -40,6 +42,7 @@ def test_session_factory():
         yield TestSessionLocal
     finally:
         app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.pop(get_current_user, None)
         test_engine.dispose()
 
 
@@ -50,24 +53,46 @@ def client(test_session_factory):
 
 
 def create_plan(client: TestClient) -> int:
-    employee_response = client.post(
-        "/employees",
-        json={
-            "name": "Sam Employee",
-            "email": "sam@example.com",
-            "department": "Engineering",
-            "role": "Backend Developer",
-        },
-    )
-    assert employee_response.status_code == 201
-    employee_id = employee_response.json()["id"]
+    # previous_user = app.dependency_overrides.get(get_current_user)
 
-    plan_response = client.post(
-        f"/employees/{employee_id}/plans",
-        json={"title": "First week"},
-    )
-    assert plan_response.status_code == 201
-    return plan_response.json()["id"]
+    try:
+        # Authenticate as admin
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=999,
+            role="admin",
+            employee_id=None,
+        )
+
+        # Create employee
+        employee_response = client.post(
+            "/employees",
+            json={
+                "name": "Sam Employee",
+                "email": "sam@example.com",
+                "department": "Engineering",
+                "role": "Backend Developer",
+            },
+        )
+        assert employee_response.status_code == 201
+        employee_id = employee_response.json()["id"]
+
+        # Create onboarding plan
+        plan_response = client.post(
+            f"/employees/{employee_id}/plans",
+            json={"title": "First week"},
+        )
+        assert plan_response.status_code == 201
+        plan_id = plan_response.json()["id"]
+
+    finally:
+        # Restore employee identity for subsequent test operations
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=1,
+            role="employee",
+            employee_id=employee_id,
+        )
+
+    return plan_id
 
 
 def create_task(
@@ -76,12 +101,77 @@ def create_task(
     title: str,
     position: int,
 ) -> dict[str, object]:
-    response = client.post(
-        f"/plans/{plan_id}/tasks",
-        json={"title": title, "position": position},
+    previous_user = app.dependency_overrides[get_current_user]
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=999,
+        role="admin",
+        employee_id=None,
     )
+    try:
+        response = client.post(
+            f"/plans/{plan_id}/tasks",
+            json={"title": title, "position": position},
+        )
+    finally:
+        app.dependency_overrides[get_current_user] = previous_user
     assert response.status_code == 201
     return response.json()
+
+
+def as_user(*, role: str, user_id: int = 1, employee_id: int | None = None) -> None:
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=user_id,
+        role=role,
+        employee_id=employee_id,
+    )
+
+
+def employee_id_for_plan(test_session_factory, plan_id: int) -> int:
+    with test_session_factory() as db:
+        plan = db.get(OnboardingPlan, plan_id)
+        assert plan is not None
+        return plan.employee_id
+
+
+def create_second_employee_and_plan(client: TestClient) -> tuple[int, int]:
+    previous_user = app.dependency_overrides.get(get_current_user)
+
+    try:
+        # Temporarily authenticate as admin
+        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+            id=999,
+            role="admin",
+            employee_id=None,
+        )
+
+        # Create the second employee
+        employee_response = client.post(
+            "/employees",
+            json={
+                "name": "Taylor Other",
+                "email": "taylor@example.com",
+                "department": "Operations",
+                "role": "Coordinator",
+            },
+        )
+        assert employee_response.status_code == 201
+        employee_id = employee_response.json()["id"]
+
+        # Create the employee's onboarding plan
+        plan_response = client.post(
+            f"/employees/{employee_id}/plans",
+            json={"title": "Other employee plan"},
+        )
+        assert plan_response.status_code == 201
+
+        return employee_id, plan_response.json()["id"]
+
+    finally:
+        # Restore whoever was authenticated before this helper ran
+        if previous_user is None:
+            app.dependency_overrides.pop(get_current_user, None)
+        else:
+            app.dependency_overrides[get_current_user] = previous_user
 
 
 def set_prerequisite(
@@ -100,6 +190,7 @@ def test_create_task_uses_pending_default_and_optional_description(
     client: TestClient,
 ) -> None:
     plan_id = create_plan(client)
+    as_user(role="admin")
 
     response = client.post(
         f"/plans/{plan_id}/tasks",
@@ -113,6 +204,7 @@ def test_create_task_uses_pending_default_and_optional_description(
 
 def test_create_task_with_description(client: TestClient) -> None:
     plan_id = create_plan(client)
+    as_user(role="admin")
 
     response = client.post(
         f"/plans/{plan_id}/tasks",
@@ -128,6 +220,7 @@ def test_create_task_with_description(client: TestClient) -> None:
 
 
 def test_create_task_returns_404_for_missing_plan(client: TestClient) -> None:
+    as_user(role="admin")
     response = client.post(
         "/plans/999/tasks",
         json={"title": "Install Python", "position": 1},
@@ -147,6 +240,7 @@ def test_list_tasks_returns_empty_list_for_empty_plan(client: TestClient) -> Non
 
 def test_list_tasks_orders_by_position_then_id(client: TestClient) -> None:
     plan_id = create_plan(client)
+    as_user(role="admin")
     created_ids = []
     for title, position in (
         ("Later task", 2),
@@ -165,16 +259,17 @@ def test_list_tasks_orders_by_position_then_id(client: TestClient) -> None:
     assert response.status_code == 200
     tasks = response.json()
     assert [task["position"] for task in tasks] == [1, 1, 2]
-    assert [task["id"] for task in tasks] == [created_ids[1], created_ids[2], created_ids[0]]
+    assert [task["id"] for task in tasks] == [
+        created_ids[1],
+        created_ids[2],
+        created_ids[0],
+    ]
 
 
 def test_get_task(client: TestClient) -> None:
     plan_id = create_plan(client)
-    create_response = client.post(
-        f"/plans/{plan_id}/tasks",
-        json={"title": "Install Python", "position": 1},
-    )
-    task_id = create_response.json()["id"]
+    task = create_task(client, plan_id, "Install Python", 1)
+    task_id = task["id"]
 
     response = client.get(f"/tasks/{task_id}")
 
@@ -184,6 +279,7 @@ def test_get_task(client: TestClient) -> None:
 
 
 def test_get_task_returns_404_for_missing_task(client: TestClient) -> None:
+    as_user(role="admin")
     response = client.get("/tasks/999")
 
     assert response.status_code == 404
@@ -195,6 +291,7 @@ def test_create_task_rejects_missing_or_empty_title(
     payload: dict[str, object],
 ) -> None:
     plan_id = create_plan(client)
+    as_user(role="admin")
 
     response = client.post(f"/plans/{plan_id}/tasks", json=payload)
 
@@ -270,9 +367,41 @@ def test_repeated_completion_preserves_original_timestamp(
 
 
 def test_complete_missing_task_returns_404(client: TestClient) -> None:
+    create_plan(client)
+
     response = client.post("/tasks/999/complete")
 
     assert response.status_code == 404
+
+
+def test_admin_cannot_complete_employee_task(client: TestClient) -> None:
+    plan_id = create_plan(client)
+    task = create_task(client, plan_id, "Install Python", 1)
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=2,
+        role="admin",
+        employee_id=None,
+    )
+
+    response = client.post(f"/tasks/{task['id']}/complete")
+
+    assert response.status_code == 403
+
+
+def test_manager_cannot_complete_employee_task(client: TestClient) -> None:
+    plan_id = create_plan(client)
+    task = create_task(client, plan_id, "Install Python", 1)
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=3,
+        role="manager",
+        employee_id=None,
+    )
+
+    response = client.post(f"/tasks/{task['id']}/complete")
+
+    assert response.status_code == 403
 
 
 def test_next_task_orders_by_position_then_id(client: TestClient) -> None:
@@ -331,6 +460,117 @@ def test_next_task_returns_null_when_plan_has_only_completed_tasks(
 
 
 def test_next_task_returns_404_for_missing_plan(client: TestClient) -> None:
+    as_user(role="admin")
     response = client.get("/plans/999/tasks/next")
 
     assert response.status_code == 404
+
+
+def test_task_routes_require_authentication(client: TestClient) -> None:
+    plan_id = create_plan(client)
+    task = create_task(client, plan_id, "Install Python", 1)
+    app.dependency_overrides.pop(get_current_user, None)
+
+    responses = [
+        client.post(
+            f"/plans/{plan_id}/tasks",
+            json={"title": "Another task", "position": 2},
+        ),
+        client.get(f"/plans/{plan_id}/tasks"),
+        client.get(f"/tasks/{task['id']}"),
+        client.get(f"/plans/{plan_id}/tasks/next"),
+    ]
+
+    assert [response.status_code for response in responses] == [401, 401, 401, 401]
+
+
+def test_admin_can_create_and_access_any_task_resources(
+    client: TestClient,
+) -> None:
+    first_plan_id = create_plan(client)
+    _, second_plan_id = create_second_employee_and_plan(client)
+    as_user(role="admin")
+
+    created = client.post(
+        f"/plans/{second_plan_id}/tasks",
+        json={"title": "Admin-created task", "position": 1},
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    assert client.get(f"/plans/{first_plan_id}/tasks").status_code == 200
+    assert client.get(f"/plans/{second_plan_id}/tasks").status_code == 200
+    assert client.get(f"/tasks/{task_id}").status_code == 200
+    assert client.get(f"/plans/{second_plan_id}/tasks/next").status_code == 200
+
+
+@pytest.mark.parametrize("role", ["employee", "manager"])
+def test_non_admins_cannot_create_tasks(client: TestClient, role: str) -> None:
+    plan_id = create_plan(client)
+    as_user(role=role, employee_id=1 if role == "employee" else None)
+
+    response = client.post(
+        f"/plans/{plan_id}/tasks",
+        json={"title": "Unauthorized task", "position": 1},
+    )
+
+    assert response.status_code == 403
+
+
+def test_employee_can_access_own_plan_and_task_but_not_another_employee(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    own_plan_id = create_plan(client)
+    own_task = create_task(client, own_plan_id, "Own task", 1)
+    other_employee_id, other_plan_id = create_second_employee_and_plan(client)
+    other_task = create_task(client, other_plan_id, "Other task", 1)
+    own_employee_id = employee_id_for_plan(test_session_factory, own_plan_id)
+    as_user(role="employee", employee_id=own_employee_id)
+
+    assert client.get(f"/plans/{own_plan_id}/tasks").status_code == 200
+    assert client.get(f"/tasks/{own_task['id']}").status_code == 200
+    assert client.get(f"/plans/{own_plan_id}/tasks/next").status_code == 200
+
+    assert client.get(f"/plans/{other_plan_id}/tasks").status_code == 404
+    assert client.get(f"/tasks/{other_task['id']}").status_code == 404
+    assert client.get(f"/plans/{other_plan_id}/tasks/next").status_code == 404
+    assert other_employee_id != own_employee_id
+
+
+def test_manager_can_access_only_assigned_employee_resources(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    assigned_plan_id = create_plan(client)
+    assigned_task = create_task(client, assigned_plan_id, "Assigned task", 1)
+    _, unassigned_plan_id = create_second_employee_and_plan(client)
+    unassigned_task = create_task(client, unassigned_plan_id, "Unassigned task", 1)
+    assigned_employee_id = employee_id_for_plan(test_session_factory, assigned_plan_id)
+
+    with test_session_factory() as db:
+        manager = User(
+            email="manager@example.com",
+            password_hash="unused-test-hash",
+            role="manager",
+            is_active=True,
+        )
+        db.add(manager)
+        db.flush()
+        db.add(
+            ManagerAssignment(
+                manager_user_id=manager.id,
+                employee_id=assigned_employee_id,
+            )
+        )
+        db.commit()
+        manager_id = manager.id
+    as_user(role="manager", user_id=manager_id)
+
+    assert client.get(f"/plans/{assigned_plan_id}/tasks").status_code == 200
+    assert client.get(f"/tasks/{assigned_task['id']}").status_code == 200
+    assert client.get(f"/plans/{assigned_plan_id}/tasks/next").status_code == 200
+
+    assert client.get(f"/plans/{unassigned_plan_id}/tasks").status_code == 404
+    assert client.get(f"/tasks/{unassigned_task['id']}").status_code == 404
+    assert client.get(f"/plans/{unassigned_plan_id}/tasks/next").status_code == 404

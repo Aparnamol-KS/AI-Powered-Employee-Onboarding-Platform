@@ -4,7 +4,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.models import Employee
+from backend.app.dependencies.auth import get_current_user, require_admin
+from backend.app.models import Employee, ManagerAssignment, User
 from backend.app.schemas.employee import EmployeeCreate, EmployeeResponse
 
 router = APIRouter(prefix="/employees", tags=["employees"])
@@ -18,7 +19,9 @@ router = APIRouter(prefix="/employees", tags=["employees"])
 def create_employee(
     employee_data: EmployeeCreate,
     db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ) -> Employee:
+    del admin
     employee = Employee(**employee_data.model_dump())
     db.add(employee)
 
@@ -36,5 +39,29 @@ def create_employee(
 
 
 @router.get("", response_model=list[EmployeeResponse])
-def list_employees(db: Session = Depends(get_db)) -> list[Employee]:
-    return list(db.scalars(select(Employee).order_by(Employee.id)).all())
+def list_employees(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> list[Employee]:
+    statement = select(Employee)
+
+    if current_user.role == "employee":
+        if current_user.employee_id is None:
+            return []
+        statement = statement.where(Employee.id == current_user.employee_id)
+    elif current_user.role == "manager":
+        statement = (
+            statement.join(
+                ManagerAssignment,
+                ManagerAssignment.employee_id == Employee.id,
+            )
+            .where(ManagerAssignment.manager_user_id == current_user.id)
+        )
+    elif current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not allowed to view employees.",
+        )
+
+    statement = statement.order_by(Employee.id)
+    return list(db.scalars(statement).all())

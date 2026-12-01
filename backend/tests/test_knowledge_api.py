@@ -1,11 +1,13 @@
 from collections.abc import Iterator
 import logging
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import backend.app.routes.knowledge as knowledge_route
 from backend.app.main import app
+from backend.app.dependencies.auth import get_current_user
 from backend.app.routes.knowledge import (
     get_answer_generation_service,
     get_vector_store,
@@ -72,6 +74,14 @@ class FakeAnswerGenerationService:
         return self.answer
 
 
+def set_current_user_role(role: str) -> None:
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1,
+        role=role,
+        employee_id=1 if role == "employee" else None,
+    )
+
+
 @pytest.fixture
 def api_client() -> Iterator[
     tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService]
@@ -81,6 +91,11 @@ def api_client() -> Iterator[
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides[get_vector_store] = lambda: vector_store
     app.dependency_overrides[get_answer_generation_service] = lambda: answer_service
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1,
+        role="employee",
+        employee_id=1,
+    )
     try:
         with TestClient(app) as client:
             yield client, vector_store, answer_service
@@ -114,6 +129,54 @@ def test_ask_returns_answer_and_preserves_citation_metadata(
     assert answer_service.questions == ["What is the code review policy?"]
     assert answer_service.results[0] is results
     assert "C:/private/documents" not in response.text
+
+
+@pytest.mark.parametrize("role", ["employee", "manager", "admin"])
+def test_all_supported_roles_can_ask_knowledge(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+    role: str,
+) -> None:
+    client, _, _ = api_client
+    set_current_user_role(role)
+
+    response = client.post(
+        "/knowledge/ask",
+        json={"question": "What is the code review policy?"},
+    )
+
+    assert response.status_code == 200
+
+
+def test_authenticated_user_without_supported_role_is_forbidden(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, vector_store, answer_service = api_client
+    set_current_user_role("auditor")
+
+    response = client.post(
+        "/knowledge/ask",
+        json={"question": "What is the code review policy?"},
+    )
+
+    assert response.status_code == 403
+    assert vector_store.questions == []
+    assert answer_service.questions == []
+
+
+def test_ask_requires_authentication(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
+) -> None:
+    client, vector_store, answer_service = api_client
+    app.dependency_overrides.pop(get_current_user, None)
+
+    response = client.post(
+        "/knowledge/ask",
+        json={"question": "What is the code review policy?"},
+    )
+
+    assert response.status_code == 401, response.text
+    assert vector_store.questions == []
+    assert answer_service.questions == []
 
 
 def test_ask_returns_insufficient_context_without_sources(
@@ -156,6 +219,7 @@ def test_missing_vector_index_returns_safe_service_error(
 
     previous_overrides = app.dependency_overrides.copy()
     app.dependency_overrides.pop(get_vector_store, None)
+    set_current_user_role("employee")
     monkeypatch.setattr(knowledge_route, "VectorStore", MissingIndexStore)
     get_vector_store.cache_clear()
     try:

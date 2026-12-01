@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base, get_db
+from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
 from backend.app.models import Employee, OnboardingPlan, Task
 from backend.app.schemas.plan_template import PlanTemplate
@@ -35,6 +37,7 @@ def test_session_factory():
 
     Base.metadata.create_all(bind=test_engine)
     TestSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
+    previous_overrides = app.dependency_overrides.copy()
 
     def override_get_db():
         db = TestSessionLocal()
@@ -44,10 +47,16 @@ def test_session_factory():
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1,
+        role="admin",
+        employee_id=None,
+    )
     try:
         yield TestSessionLocal
     finally:
-        app.dependency_overrides.pop(get_db, None)
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous_overrides)
         test_engine.dispose()
 
 

@@ -3,8 +3,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.database import get_db
-from backend.app.models import Employee, OnboardingPlan
-from backend.app.models import Task
+from backend.app.dependencies.auth import get_current_user, require_admin
+from backend.app.models import Employee, ManagerAssignment, OnboardingPlan, Task, User
 from backend.app.schemas.onboarding_plan import (
     OnboardingPlanCreate,
     OnboardingPlanDetailResponse,
@@ -19,6 +19,22 @@ from backend.app.services.plan_templates import (
 router = APIRouter(tags=["onboarding plans"])
 
 
+def _user_can_access_employee(db: Session, employee_id: int, user: User) -> bool:
+    if user.role == "admin":
+        return True
+    if user.role == "employee":
+        return user.employee_id is not None and user.employee_id == employee_id
+    if user.role == "manager":
+        assignment_id = db.scalar(
+            select(ManagerAssignment.id).where(
+                ManagerAssignment.manager_user_id == user.id,
+                ManagerAssignment.employee_id == employee_id,
+            )
+        )
+        return assignment_id is not None
+    return False
+
+
 @router.post(
     "/employees/{employee_id}/plans",
     response_model=OnboardingPlanResponse,
@@ -28,7 +44,9 @@ def create_onboarding_plan(
     employee_id: int,
     plan_data: OnboardingPlanCreate,
     db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ) -> OnboardingPlan:
+    del admin
     employee = db.get(Employee, employee_id)
     if employee is None:
         raise HTTPException(
@@ -50,8 +68,12 @@ def create_onboarding_plan(
 def list_employee_plans(
     employee_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> list[OnboardingPlan]:
-    if db.get(Employee, employee_id) is None:
+    if (
+        db.get(Employee, employee_id) is None
+        or not _user_can_access_employee(db, employee_id, current_user)
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Employee not found.",
@@ -69,20 +91,31 @@ def list_employee_plans(
 def get_onboarding_plan(
     plan_id: int,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ) -> OnboardingPlan:
-    statement = (
-        select(OnboardingPlan)
-        .options(selectinload(OnboardingPlan.tasks))
-        .where(OnboardingPlan.id == plan_id)
-    )
-    plan = db.scalar(statement)
-    if plan is None:
+    plan = db.get(OnboardingPlan, plan_id)
+    if plan is None or not _user_can_access_employee(
+        db,
+        plan.employee_id,
+        current_user,
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Onboarding plan not found.",
         )
 
-    return plan
+    statement = (
+        select(OnboardingPlan)
+        .options(selectinload(OnboardingPlan.tasks))
+        .where(OnboardingPlan.id == plan_id)
+    )
+    loaded_plan = db.scalar(statement)
+    if loaded_plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Onboarding plan not found.",
+        )
+    return loaded_plan
 
 
 @router.post(
@@ -93,7 +126,9 @@ def get_onboarding_plan(
 def generate_onboarding_plan(
     employee_id: int,
     db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ) -> OnboardingPlan:
+    del admin
     employee = db.get(Employee, employee_id)
     if employee is None:
         raise HTTPException(

@@ -1,7 +1,10 @@
 import logging
 from functools import lru_cache
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from backend.app.dependencies.auth import get_current_user
+from backend.app.models import User
 
 from backend.app.schemas.knowledge import (
     KnowledgeAnswerResponse,
@@ -15,9 +18,19 @@ from backend.app.services.answer_generation import (
 from backend.app.services.vector_store import VectorStore, VectorStoreError
 
 TOP_K = 3
+KNOWLEDGE_ROLES = frozenset({"employee", "manager", "admin"})
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
+
+
+def require_knowledge_access(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role not in KNOWLEDGE_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not allowed to access company knowledge.",
+        )
+    return current_user
 
 
 @lru_cache(maxsize=1)
@@ -38,12 +51,17 @@ def get_answer_generation_service() -> AnswerGenerationService:
     return AnswerGenerationService()
 
 
-@router.post("/ask", response_model=KnowledgeAnswerResponse)
+@router.post(
+    "/ask",
+    response_model=KnowledgeAnswerResponse,
+)
 def ask_knowledge(
     request: KnowledgeAskRequest,
+    current_user: User = Depends(require_knowledge_access),
     vector_store: VectorStore = Depends(get_vector_store),
     answer_service: AnswerGenerationService = Depends(get_answer_generation_service),
 ) -> KnowledgeAnswerResponse:
+    del current_user
     try:
         search_results = vector_store.search(request.question, top_k=TOP_K)
     except Exception as exc:

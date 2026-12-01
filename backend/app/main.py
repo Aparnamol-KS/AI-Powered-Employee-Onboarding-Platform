@@ -7,6 +7,7 @@ from backend.app.database import get_db
 from backend.app.routes.agent import router as agent_router
 from backend.app.routes.auth import router as auth_router
 from backend.app.routes.employees import router as employees_router
+from backend.app.routes.invitations import router as invitations_router
 from backend.app.routes.knowledge import router as knowledge_router
 from backend.app.routes.onboarding_plans import router as onboarding_plans_router
 from backend.app.routes.tasks import router as tasks_router
@@ -15,6 +16,7 @@ app = FastAPI()
 app.include_router(agent_router)
 app.include_router(auth_router)
 app.include_router(employees_router)
+app.include_router(invitations_router)
 app.include_router(knowledge_router)
 app.include_router(onboarding_plans_router)
 app.include_router(tasks_router)
