@@ -48,7 +48,10 @@ def test_session_factory():
 
 @pytest.fixture
 def client(test_session_factory):
-    with TestClient(app) as test_client:
+    with TestClient(
+        app,
+        headers={"Origin": "http://localhost:5173"},
+    ) as test_client:
         yield test_client
 
 

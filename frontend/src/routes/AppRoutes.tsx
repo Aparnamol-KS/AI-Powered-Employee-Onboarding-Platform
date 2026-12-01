@@ -7,6 +7,8 @@ import App from '../App'
 import type { UserRole } from '../services/authApi'
 
 import Login from '../pages/Login'
+import EmployeeDashboard from '../pages/employee/EmployeeDashboard'
+import Activate from '../pages/Activate'
 
 function RoleRedirect() {
     const { user } = useAuth()
@@ -25,14 +27,6 @@ function RoleRedirect() {
 }
 
 
-function ActivationPlaceholder() {
-    return <div>Invitation activation page will be implemented next.</div>
-}
-
-function EmployeePlaceholder() {
-    return <div>Employee dashboard will be implemented next.</div>
-}
-
 function ManagerPlaceholder() {
     return <div>Manager dashboard will be implemented next.</div>
 }
@@ -42,10 +36,10 @@ export default function AppRoutes() {
         <Routes>
             <Route path="/" element={<RoleRedirect />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/activate" element={<ActivationPlaceholder />} />
+            <Route path="/activate" element={<Activate />} />
 
             <Route element={<ProtectedRoute allowedRoles={['employee']} />}>
-                <Route path="/employee" element={<EmployeePlaceholder />} />
+                <Route path="/employee" element={<EmployeeDashboard />} />
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['manager']} />}>

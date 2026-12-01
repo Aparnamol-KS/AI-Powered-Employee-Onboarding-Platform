@@ -3,7 +3,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.database import get_db
-from backend.app.dependencies.auth import get_current_user, require_admin
+from backend.app.dependencies.auth import (
+    get_current_user,
+    require_admin,
+    require_trusted_origin,
+)
 from backend.app.models import Employee, ManagerAssignment, OnboardingPlan, Task, User
 from backend.app.schemas.onboarding_plan import (
     OnboardingPlanCreate,
@@ -122,11 +126,13 @@ def get_onboarding_plan(
     "/employees/{employee_id}/plans/generate",
     response_model=OnboardingPlanDetailResponse,
     status_code=status.HTTP_201_CREATED,
+    
 )
 def generate_onboarding_plan(
     employee_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
+    _: None = Depends(require_trusted_origin),
 ) -> OnboardingPlan:
     del admin
     employee = db.get(Employee, employee_id)

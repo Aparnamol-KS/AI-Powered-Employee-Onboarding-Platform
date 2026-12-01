@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
-from backend.app.dependencies.auth import get_current_user, require_admin
+from backend.app.dependencies.auth import get_current_user, require_admin, require_trusted_origin
 from backend.app.models import ManagerAssignment, OnboardingPlan, Task, User
 from backend.app.schemas.task import NextTaskResponse, TaskCreate, TaskResponse
 from backend.app.services.task_service import (
@@ -130,6 +130,7 @@ def complete_task(
     task_id: int,
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
+    _: None = Depends(require_trusted_origin),
 ) -> Task:
     if current_user.role != "employee" or current_user.employee_id is None:
         raise HTTPException(

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { EmployeeSelector } from './components/dashboard/EmployeeSelector'
 import { ChatInput } from './components/knowledge/ChatInput'
 import { ChatMessage, type ConversationMessage } from './components/knowledge/ChatMessage'
@@ -13,6 +14,7 @@ import { PlanSelector } from './components/dashboard/PlanSelector'
 import { ProgressOverview } from './components/dashboard/ProgressOverview'
 import { TaskList } from './components/dashboard/TaskList'
 import './App.css'
+import Invitations from './pages/admin/Invitations'
 
 type AppView = 'employees' | 'employeeOverview' | 'planDetails' | 'knowledge'
 
@@ -37,6 +39,9 @@ function getTaskCompletionError(error: unknown): string {
 }
 
 function App() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const showingInvitations = location.pathname.startsWith('/admin/invitations')
   const [view, setView] = useState<AppView>('employees')
   const [employees, setEmployees] = useState<Employee[]>([])
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null)
@@ -344,8 +349,8 @@ function App() {
           <nav aria-label="Main navigation" className="flex items-center gap-1">
             <button
               type="button"
-              aria-pressed={view !== 'knowledge'}
-              onClick={() => setView('employees')}
+              aria-pressed={!showingInvitations && view !== 'knowledge'}
+              onClick={() => { setView('employees'); navigate('/admin') }}
               className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view !== 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
             >
               Employees
@@ -353,18 +358,28 @@ function App() {
             <button
               type="button"
               aria-pressed={view === 'knowledge'}
-              onClick={() => setView('knowledge')}
+              onClick={() => { setView('knowledge'); navigate('/admin') }}
               className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view === 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
             >
               <span className="sm:hidden">Assistant</span>
               <span className="hidden sm:inline">Knowledge Assistant</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={showingInvitations}
+              onClick={() => navigate('/admin/invitations')}
+              className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingInvitations ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
+            >
+              Invitations
             </button>
           </nav>
         </div>
       </header>
 
       <main id="top" className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
-        {view === 'employees' ? (
+        {showingInvitations ? (
+          <Invitations />
+        ) : view === 'employees' ? (
           <section aria-labelledby="employees-title" className="scrollbar-hidden mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto">
             <div className="mb-6 shrink-0">
               <h1 id="employees-title" className="text-2xl font-semibold tracking-tight text-[#F1F3F8]">Employees</h1>

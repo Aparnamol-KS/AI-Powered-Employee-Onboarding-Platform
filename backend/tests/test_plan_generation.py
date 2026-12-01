@@ -10,11 +10,10 @@ from sqlalchemy.pool import StaticPool
 from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import Employee, OnboardingPlan, Task
+from backend.app.models import OnboardingPlan, Task
 from backend.app.schemas.plan_template import PlanTemplate
 from backend.app.services import plan_templates
 from backend.app.services.plan_templates import (
-    TemplateConfigurationError,
     UnsupportedRoleError,
     find_template,
     load_templates,
@@ -62,7 +61,10 @@ def test_session_factory():
 
 @pytest.fixture
 def client(test_session_factory):
-    with TestClient(app) as test_client:
+    with TestClient(
+        app,
+        headers={"Origin": "http://localhost:5173"},
+    ) as test_client:
         yield test_client
 
 
@@ -269,9 +271,7 @@ def test_invalid_template_returns_safe_500_without_partial_records(
         "detail": "Onboarding template configuration is invalid."
     }
     with test_session_factory() as db:
-        assert db.scalar(
-            select(func.count()).select_from(OnboardingPlan)
-        ) == 0
+        assert db.scalar(select(func.count()).select_from(OnboardingPlan)) == 0
         assert db.scalar(select(func.count()).select_from(Task)) == 0
 
 
