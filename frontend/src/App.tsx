@@ -15,6 +15,7 @@ import { ProgressOverview } from './components/dashboard/ProgressOverview'
 import { TaskList } from './components/dashboard/TaskList'
 import './App.css'
 import Invitations from './pages/admin/Invitations'
+import EmployeeManagement from './pages/admin/EmployeeManagement'
 
 type AppView = 'employees' | 'employeeOverview' | 'planDetails' | 'knowledge'
 
@@ -42,6 +43,7 @@ function App() {
   const location = useLocation()
   const navigate = useNavigate()
   const showingInvitations = location.pathname.startsWith('/admin/invitations')
+  const showingEmployeeManagement = location.pathname.startsWith('/admin/employee-management')
   const [view, setView] = useState<AppView>('employees')
   const [employees, setEmployees] = useState<Employee[]>([])
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null)
@@ -346,12 +348,12 @@ function App() {
             <span className="grid size-8 place-items-center rounded-lg bg-indigo-500 text-base font-bold text-white" aria-hidden="true">O</span>
             <span className="text-base font-semibold tracking-tight">OnboardIQ</span>
           </a>
-          <nav aria-label="Main navigation" className="flex items-center gap-1">
+          <nav aria-label="Main navigation" className="flex min-w-0 items-center gap-1 overflow-x-auto">
             <button
               type="button"
-              aria-pressed={!showingInvitations && view !== 'knowledge'}
+              aria-pressed={!showingInvitations && !showingEmployeeManagement && view !== 'knowledge'}
               onClick={() => { setView('employees'); navigate('/admin') }}
-              className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view !== 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${!showingInvitations && !showingEmployeeManagement && view !== 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
             >
               Employees
             </button>
@@ -359,7 +361,7 @@ function App() {
               type="button"
               aria-pressed={view === 'knowledge'}
               onClick={() => { setView('knowledge'); navigate('/admin') }}
-              className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view === 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view === 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
             >
               <span className="sm:hidden">Assistant</span>
               <span className="hidden sm:inline">Knowledge Assistant</span>
@@ -368,9 +370,18 @@ function App() {
               type="button"
               aria-pressed={showingInvitations}
               onClick={() => navigate('/admin/invitations')}
-              className={`rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingInvitations ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingInvitations ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
             >
               Invitations
+            </button>
+            <button
+              type="button"
+              aria-pressed={showingEmployeeManagement}
+              onClick={() => navigate('/admin/employee-management')}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingEmployeeManagement ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
+            >
+              <span className="sm:hidden">Manage</span>
+              <span className="hidden sm:inline">Employee Management</span>
             </button>
           </nav>
         </div>
@@ -379,6 +390,8 @@ function App() {
       <main id="top" className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
         {showingInvitations ? (
           <Invitations />
+        ) : showingEmployeeManagement ? (
+          <EmployeeManagement />
         ) : view === 'employees' ? (
           <section aria-labelledby="employees-title" className="scrollbar-hidden mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto">
             <div className="mb-6 shrink-0">

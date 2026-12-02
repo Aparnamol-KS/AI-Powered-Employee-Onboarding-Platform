@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import axios from 'axios'
 import { createInvitation, getPendingInvitations, revokeInvitation } from '../../services/invitationApi'
 import { getEmployees } from '../../services/employeeApi'
@@ -14,6 +15,9 @@ function getRequestError(error: unknown, fallback: string): string {
 }
 
 export default function Invitations() {
+  const [searchParams] = useSearchParams()
+  const requestedEmployeeId = searchParams.get('employee_id')
+  const prefillHandled = useRef(false)
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
   const [recent, setRecent] = useState<Invitation[]>([])
@@ -45,13 +49,34 @@ export default function Invitations() {
     void loadData()
   }, [loadData])
 
+  useEffect(() => {
+    if (prefillHandled.current || !requestedEmployeeId || employees.length === 0) return
+    const requestedEmployee = employees.find(
+      (employee) => employee.id === Number(requestedEmployeeId),
+    )
+    if (
+      requestedEmployee
+      && requestedEmployee.is_active
+      && requestedEmployee.invitation_eligible === true
+      && requestedEmployee.account_status === 'no_account'
+    ) {
+      setEmail(requestedEmployee.email)
+      setEmployeeId(String(requestedEmployee.id))
+      prefillHandled.current = true
+    }
+  }, [employees, requestedEmployeeId])
+
   const matchingEmployees = useMemo(() => {
     const normalizedEmail = email.trim().toLowerCase()
     if (!normalizedEmail) return []
     return employees.filter((employee) => (
-      employee.is_active && employee.email.trim().toLowerCase() === normalizedEmail
+      employee.is_active
+      && employee.invitation_eligible === true
+      && employee.account_status === 'no_account'
+      && employee.email.trim().toLowerCase() === normalizedEmail
+      && !invitations.some((invitation) => invitation.email.trim().toLowerCase() === normalizedEmail)
     ))
-  }, [email, employees])
+  }, [email, employees, invitations])
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -150,7 +175,7 @@ export default function Invitations() {
             {matchingEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name} · {employee.email} · {employee.department}</option>)}
           </select>
           <p className="mt-1.5 text-xs leading-5 text-[#858C9A]">Only active records with an exact email match are shown. Linking is always explicit; the server checks that the employee is not already linked.</p>
-          {email.trim() && matchingEmployees.length === 0 && <p className="mt-1 text-xs text-[#858C9A]">No active employee record matches this email.</p>}
+          {email.trim() && matchingEmployees.length === 0 && <p className="mt-1 text-xs text-[#858C9A]">No eligible active employee record is available for this email.</p>}
         </div>
         <button type="submit" disabled={submitting} className="rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-wait disabled:opacity-60">{submitting ? 'Creating…' : 'Create invitation'}</button>
       </form>

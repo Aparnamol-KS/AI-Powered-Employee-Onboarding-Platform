@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -10,11 +11,12 @@ import pytest
 from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import ManagerAssignment, User
+from backend.app.models import Employee, Invitation, ManagerAssignment, User
 
 
 @pytest.fixture
-def test_session_factory():
+def test_session_factory(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("TRUSTED_FRONTEND_ORIGINS", "http://testserver")
     test_engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -77,7 +79,19 @@ def create_employee(
     return response.json()["id"]
 
 
-def test_create_employee(client: TestClient) -> None:
+def patch_employee(
+    client: TestClient,
+    employee_id: int,
+    payload: dict[str, object],
+) -> object:
+    return client.patch(
+        f"/employees/{employee_id}",
+        headers={"Origin": "http://testserver"},
+        json=payload,
+    )
+
+
+def test_create_employee(client: TestClient, test_session_factory) -> None:
     response = client.post(
         "/employees",
         json={
@@ -97,6 +111,10 @@ def test_create_employee(client: TestClient) -> None:
     assert employee["role"] == "Backend Developer"
     assert employee["is_active"] is True
     assert employee["created_at"]
+    assert "account_status" not in employee
+
+    with test_session_factory() as db:
+        assert db.query(User).count() == 0
 
 
 def test_list_employees(client: TestClient) -> None:
@@ -286,6 +304,240 @@ def test_employee_endpoints_require_authentication(client: TestClient) -> None:
         },
     )
     list_response = client.get("/employees")
+    patch_response = patch_employee(client, 1, {"name": "Changed"})
 
     assert create_response.status_code == 401
     assert list_response.status_code == 401
+    assert patch_response.status_code == 401
+
+
+def test_employee_update_requires_trusted_origin(client: TestClient) -> None:
+    employee_id = create_employee(client)
+
+    response = client.patch(
+        f"/employees/{employee_id}",
+        json={"name": "Changed"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_employee_list_reports_explicit_account_statuses(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    activated_id = create_employee(client, name="Activated", email="activated@example.com")
+    pending_id = create_employee(client, name="Pending", email="pending@example.com")
+    no_account_id = create_employee(client, name="No Account", email="no-account@example.com")
+    expired_invite_id = create_employee(client, name="Expired", email="expired@example.com")
+    matching_only_id = create_employee(
+        client,
+        name="Unlinked User",
+        email="unlinked@example.com",
+    )
+
+    with test_session_factory() as db:
+        db.add(
+            User(
+                email="activated-user@example.com",
+                password_hash="test-hash",
+                role="employee",
+                employee_id=activated_id,
+            )
+        )
+        db.add(
+            Invitation(
+                email="pending@example.com",
+                role="employee",
+                employee_id=pending_id,
+                token_hash="pending-token-hash",
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
+        db.add(
+            Invitation(
+                email="expired@example.com",
+                role="employee",
+                employee_id=expired_invite_id,
+                token_hash="expired-token-hash",
+                expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            )
+        )
+        db.add(
+            User(
+                email="unlinked@example.com",
+                password_hash="test-hash",
+                role="employee",
+                employee_id=None,
+            )
+        )
+        db.commit()
+
+    response = client.get("/employees")
+
+    assert response.status_code == 200
+    statuses = {item["id"]: item["account_status"] for item in response.json()}
+    assert statuses[activated_id] == "activated"
+    assert statuses[pending_id] == "invitation_pending"
+    assert statuses[no_account_id] == "no_account"
+    assert statuses[expired_invite_id] == "no_account"
+    assert statuses[matching_only_id] == "no_account"
+    invitation_eligibility = {
+        item["id"]: item["invitation_eligible"] for item in response.json()
+    }
+    assert invitation_eligibility[activated_id] is False
+    assert invitation_eligibility[pending_id] is False
+    assert invitation_eligibility[no_account_id] is True
+    assert invitation_eligibility[expired_invite_id] is True
+    assert invitation_eligibility[matching_only_id] is False
+    assert set(response.json()[0]) == {
+        "id", "name", "email", "department", "role", "is_active",
+        "created_at", "account_status", "invitation_eligible",
+    }
+
+
+def test_employee_list_does_not_expose_account_status(
+    client: TestClient,
+) -> None:
+    employee_id = create_employee(client)
+    as_user(role="employee", employee_id=employee_id)
+
+    response = client.get("/employees")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert "account_status" not in response.json()[0]
+    assert "invitation_eligible" not in response.json()[0]
+
+
+def test_admin_can_partially_update_employee(client: TestClient) -> None:
+    employee_id = create_employee(client)
+
+    response = patch_employee(client, employee_id, {"department": "Platform Engineering"})
+
+    assert response.status_code == 200
+    assert response.json()["department"] == "Platform Engineering"
+    assert response.json()["name"] == "Sam Employee"
+    assert "account_status" not in response.json()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"name": "   "},
+        {"department": ""},
+        {"role": None},
+        {"email": "not-an-email"},
+        {"unknown": "field"},
+    ],
+)
+def test_employee_update_validates_partial_fields(
+    client: TestClient,
+    payload: dict[str, object],
+) -> None:
+    employee_id = create_employee(client)
+
+    response = patch_employee(client, employee_id, payload)
+
+    assert response.status_code == 422
+
+
+def test_employee_update_returns_not_found(client: TestClient) -> None:
+    response = patch_employee(client, 999, {"name": "Updated"})
+
+    assert response.status_code == 404
+
+
+def test_employee_update_rejects_duplicate_email(client: TestClient) -> None:
+    employee_id = create_employee(client)
+    create_employee(client, name="Taylor", email="taylor@example.com")
+
+    response = patch_employee(client, employee_id, {"email": "taylor@example.com"})
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize("role", ["employee", "manager"])
+def test_non_admin_cannot_update_employee(
+    client: TestClient,
+    role: str,
+) -> None:
+    employee_id = create_employee(client)
+    as_user(role=role, employee_id=employee_id if role == "employee" else None)
+
+    response = patch_employee(client, employee_id, {"name": "Changed"})
+
+    assert response.status_code == 403
+
+
+def test_employee_email_cannot_change_while_linked_to_user(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    with test_session_factory() as db:
+        user = User(
+            email="sam@example.com",
+            password_hash="test-hash",
+            role="employee",
+            employee_id=employee_id,
+        )
+        db.add(user)
+        db.commit()
+        user_id = user.id
+
+    response = patch_employee(client, employee_id, {"email": "new@example.com"})
+
+    assert response.status_code == 409
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id).email == "sam@example.com"
+        assert db.get(User, user_id).employee_id == employee_id
+
+
+def test_employee_email_cannot_change_while_linked_invitation_is_pending(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    with test_session_factory() as db:
+        db.add(
+            Invitation(
+                email="sam@example.com",
+                role="employee",
+                employee_id=employee_id,
+                token_hash="linked-pending-token-hash",
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
+        db.commit()
+
+    response = patch_employee(client, employee_id, {"email": "new@example.com"})
+
+    assert response.status_code == 409
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id).email == "sam@example.com"
+
+
+def test_employee_email_change_does_not_orphan_unlinked_pending_invitation(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    with test_session_factory() as db:
+        db.add(
+            Invitation(
+                email="sam@example.com",
+                role="employee",
+                employee_id=None,
+                token_hash="unlinked-pending-token-hash",
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+            )
+        )
+        db.commit()
+
+    response = patch_employee(client, employee_id, {"email": "new@example.com"})
+
+    assert response.status_code == 409
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id).email == "sam@example.com"
