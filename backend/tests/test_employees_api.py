@@ -11,7 +11,8 @@ import pytest
 from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import Employee, Invitation, ManagerAssignment, User
+from backend.app.models import Employee, Invitation, ManagerAssignment, OnboardingTemplate, User
+from backend.app.services.onboarding_template_service import seed_onboarding_templates
 
 
 @pytest.fixture
@@ -31,6 +32,8 @@ def test_session_factory(monkeypatch: pytest.MonkeyPatch):
 
     Base.metadata.create_all(bind=test_engine)
     TestSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False)
+    with TestSessionLocal.begin() as db:
+        seed_onboarding_templates(db)
     previous_overrides = app.dependency_overrides.copy()
 
     def override_get_db():
@@ -115,6 +118,119 @@ def test_create_employee(client: TestClient, test_session_factory) -> None:
 
     with test_session_factory() as db:
         assert db.query(User).count() == 0
+
+
+def test_create_employee_with_active_matching_template(client: TestClient) -> None:
+    templates = client.get("/onboarding-templates").json()
+    template = next(item for item in templates if item["code"] == "backend-developer")
+
+    response = client.post(
+        "/employees",
+        json={
+            "name": "Taylor Employee",
+            "email": "taylor@example.com",
+            "department": template["department"],
+            "role": template["role"],
+            "template_id": template["id"],
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["template_id"] == template["id"]
+    assert response.json()["onboarding_template"]["name"] == template["name"]
+
+
+def test_create_employee_rejects_inactive_template(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    templates = client.get("/onboarding-templates").json()
+    template = next(item for item in templates if item["code"] == "backend-developer")
+    with test_session_factory.begin() as db:
+        db.get(OnboardingTemplate, template["id"]).is_active = False
+
+    response = client.post(
+        "/employees",
+        json={
+            "name": "Taylor Employee",
+            "email": "taylor@example.com",
+            "department": template["department"],
+            "role": template["role"],
+            "template_id": template["id"],
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_employee_rejects_mismatched_template(client: TestClient) -> None:
+    templates = client.get("/onboarding-templates").json()
+    backend_template = next(
+        item for item in templates if item["code"] == "backend-developer"
+    )
+
+    response = client.post(
+        "/employees",
+        json={
+            "name": "Taylor Employee",
+            "email": "taylor@example.com",
+            "department": "AI & Data",
+            "role": "Data Analyst",
+            "template_id": backend_template["id"],
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_employee_template_update_and_incompatible_role_change_clear_selection(
+    client: TestClient,
+) -> None:
+    employee_id = create_employee(client)
+    templates = client.get("/onboarding-templates").json()
+    frontend_template = next(
+        item for item in templates if item["code"] == "frontend-developer"
+    )
+
+    mismatch = patch_employee(
+        client,
+        employee_id,
+        {"template_id": frontend_template["id"]},
+    )
+    assert mismatch.status_code == 422
+
+    selected = patch_employee(
+        client,
+        employee_id,
+        {"template_id": next(item["id"] for item in templates if item["code"] == "backend-developer")},
+    )
+    assert selected.status_code == 200
+    assert selected.json()["template_id"] is not None
+
+    changed_role = patch_employee(client, employee_id, {"role": "Product Designer"})
+    assert changed_role.status_code == 200
+    assert changed_role.json().get("template_id") is None
+
+
+def test_employee_update_rejects_inactive_template(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    templates = client.get("/onboarding-templates").json()
+    backend_template = next(
+        item for item in templates if item["code"] == "backend-developer"
+    )
+    with test_session_factory.begin() as db:
+        db.get(OnboardingTemplate, backend_template["id"]).is_active = False
+
+    response = patch_employee(
+        client,
+        employee_id,
+        {"template_id": backend_template["id"]},
+    )
+
+    assert response.status_code == 422
 
 
 def test_list_employees(client: TestClient) -> None:

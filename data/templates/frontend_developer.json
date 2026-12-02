@@ -1,0 +1,15 @@
+{
+  "code": "frontend-developer",
+  "name": "Frontend Developer Onboarding",
+  "department": "Engineering",
+  "role": "Frontend Developer",
+  "description": "A first-week introduction to the product interface, React application structure, accessibility, and frontend delivery workflow.",
+  "tasks": [
+    { "key": "product-tour", "title": "Explore the product and meet interface partners", "description": "Walk through the product from a user's perspective and learn how design and product decisions are shared with the frontend team.", "position": 1, "depends_on": null },
+    { "key": "web-workstation", "title": "Set up the web development environment", "description": "Install the repository's specified Node.js version and dependencies, then confirm the existing frontend scripts and local setup instructions.", "position": 2, "depends_on": "product-tour" },
+    { "key": "react-structure", "title": "Explore the React and TypeScript application", "description": "Trace a page from its route through its components, typed API service, and shared UI patterns.", "position": 3, "depends_on": "web-workstation" },
+    { "key": "accessible-ui", "title": "Review accessibility and responsive design patterns", "description": "Inspect how forms, keyboard interactions, loading states, and responsive layouts are implemented in existing screens.", "position": 4, "depends_on": "react-structure" },
+    { "key": "frontend-checks", "title": "Run the frontend checks and inspect a change", "description": "Run the documented build and lint scripts, then review how a frontend change is checked before submission.", "position": 5, "depends_on": "accessible-ui" },
+    { "key": "starter-component", "title": "Make a small UI improvement and request review", "description": "Choose a scoped interface issue with your mentor, update or add focused coverage where available, and submit the change through the team's review workflow.", "position": 6, "depends_on": "frontend-checks" }
+  ]
+}

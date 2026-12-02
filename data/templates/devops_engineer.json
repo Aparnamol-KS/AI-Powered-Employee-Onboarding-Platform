@@ -1,0 +1,15 @@
+{
+  "code": "devops-engineer",
+  "name": "DevOps Engineer Onboarding",
+  "department": "Infrastructure",
+  "role": "DevOps Engineer",
+  "description": "An introduction to infrastructure ownership, safe change practices, delivery workflows, and operational readiness.",
+  "tasks": [
+    { "key": "operations-context", "title": "Meet infrastructure partners and review service ownership", "description": "Learn how the team divides service ownership, identify your escalation contacts, and review the operational documentation provided for your role.", "position": 1, "depends_on": null },
+    { "key": "access-and-security", "title": "Review infrastructure access and security procedures", "description": "Read the approved access and secret-handling guidance and request only the permissions required for your assigned work.", "position": 2, "depends_on": "operations-context" },
+    { "key": "delivery-map", "title": "Trace a change through the delivery workflow", "description": "Review a representative repository pipeline and learn where its configuration, validation steps, and deployment approvals are documented.", "position": 3, "depends_on": "access-and-security" },
+    { "key": "observability-tour", "title": "Learn the team's monitoring and service health practices", "description": "With a teammate, review the monitoring and logging references available to you and learn how the team identifies and communicates service health issues.", "position": 4, "depends_on": "delivery-map" },
+    { "key": "safe-change", "title": "Review rollback and infrastructure change procedures", "description": "Study the documented change review and recovery process for one service. Do not apply infrastructure changes without the required approval.", "position": 5, "depends_on": "observability-tour" },
+    { "key": "pipeline-improvement", "title": "Make a small reviewed infrastructure workflow improvement", "description": "Agree on a low-risk documentation or pipeline task with your mentor, validate it in the appropriate environment, and submit it for review.", "position": 6, "depends_on": "safe-change" }
+  ]
+}

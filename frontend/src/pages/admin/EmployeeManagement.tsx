@@ -3,18 +3,21 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createEmployee, getEmployees, updateEmployee } from '../../services/employeeApi'
 import { getPendingInvitations } from '../../services/invitationApi'
+import { getOnboardingTemplates } from '../../services/onboardingTemplateApi'
 import type {
   Employee,
   EmployeeAccountStatus,
   EmployeeCreateRequest,
 } from '../../types/employee'
 import type { Invitation } from '../../types/invitation'
+import type { OnboardingTemplate } from '../../types/onboardingTemplate'
 
 const emptyForm: EmployeeCreateRequest = {
   name: '',
   email: '',
   department: '',
   role: '',
+  template_id: null,
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -42,10 +45,15 @@ function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()
 }
 
+function normalizeTemplateField(value: string): string {
+  return value.trim().toLowerCase()
+}
+
 export default function EmployeeManagement() {
   const navigate = useNavigate()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([])
+  const [templates, setTemplates] = useState<OnboardingTemplate[]>([])
   const [form, setForm] = useState<EmployeeCreateRequest>(emptyForm)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
   const [editForm, setEditForm] = useState<EmployeeCreateRequest>(emptyForm)
@@ -58,12 +66,14 @@ export default function EmployeeManagement() {
     setLoading(true)
     setError('')
     try {
-      const [employeeList, invitations] = await Promise.all([
+      const [employeeList, invitations, activeTemplates] = await Promise.all([
         getEmployees(),
         getPendingInvitations(),
+        getOnboardingTemplates(),
       ])
       setEmployees(employeeList)
       setPendingInvitations(invitations)
+      setTemplates(activeTemplates)
     } catch (loadError) {
       setError(getErrorMessage(loadError, 'Could not load employees. Please try again.'))
     } finally {
@@ -86,6 +96,7 @@ export default function EmployeeManagement() {
         email: form.email.trim(),
         department: form.department.trim(),
         role: form.role.trim(),
+        template_id: form.template_id ?? null,
       })
       setForm(emptyForm)
       setSuccess('Employee record created. No user account or invitation was created.')
@@ -104,6 +115,11 @@ export default function EmployeeManagement() {
       email: employee.email,
       department: employee.department,
       role: employee.role,
+      template_id: templates.some((template) => (
+        template.id === employee.template_id
+        && normalizeTemplateField(template.department) === normalizeTemplateField(employee.department)
+        && normalizeTemplateField(template.role) === normalizeTemplateField(employee.role)
+      )) ? employee.template_id : null,
     })
     setError('')
     setSuccess('')
@@ -121,6 +137,7 @@ export default function EmployeeManagement() {
         email: editForm.email.trim(),
         department: editForm.department.trim(),
         role: editForm.role.trim(),
+        template_id: editForm.template_id ?? null,
       })
       setEditingEmployee(null)
       setSuccess('Employee details updated.')
@@ -142,34 +159,94 @@ export default function EmployeeManagement() {
     navigate(`/admin/invitations?employee_id=${employee.id}`)
   }
 
+  function templatesFor(department: string, role: string): OnboardingTemplate[] {
+    return templates.filter((template) => (
+      normalizeTemplateField(template.department) === normalizeTemplateField(department)
+      && normalizeTemplateField(template.role) === normalizeTemplateField(role)
+    ))
+  }
+
+  function updateEmployeeForm(
+    values: EmployeeCreateRequest,
+    setValues: (value: EmployeeCreateRequest) => void,
+    field: 'department' | 'role',
+    value: string,
+  ) {
+    const nextValues = { ...values, [field]: value }
+    const matchingTemplates = templatesFor(nextValues.department, nextValues.role)
+    const selectedTemplateIsValid = matchingTemplates.some(
+      (template) => template.id === values.template_id,
+    )
+    setValues({
+      ...nextValues,
+      template_id: selectedTemplateIsValid
+        ? values.template_id
+        : matchingTemplates[0]?.id ?? null,
+    })
+  }
+
   function renderEmployeeForm(
     values: EmployeeCreateRequest,
     setValues: (value: EmployeeCreateRequest) => void,
     formId: string,
+    existingEmployee?: Employee,
   ) {
-    const fields: Array<{ key: keyof EmployeeCreateRequest; label: string; type?: string }> = [
-      { key: 'name', label: 'Full name' },
-      { key: 'email', label: 'Email', type: 'email' },
-      { key: 'department', label: 'Department' },
-      { key: 'role', label: 'Job role' },
-    ]
+    const departments = Array.from(new Set([
+      ...templates.map((template) => template.department),
+      ...(existingEmployee ? [existingEmployee.department] : []),
+    ])).sort()
+    const roles = Array.from(new Set([
+      ...templates
+        .filter((template) => (
+          normalizeTemplateField(template.department)
+          === normalizeTemplateField(values.department)
+        ))
+        .map((template) => template.role),
+      ...(existingEmployee && existingEmployee.department === values.department
+        ? [existingEmployee.role]
+        : []),
+    ])).sort()
+    const matchingTemplates = templatesFor(values.department, values.role)
+    const selectedTemplate = matchingTemplates.find(
+      (template) => template.id === values.template_id,
+    )
 
     return (
       <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map((field) => (
-          <div key={`${formId}-${field.key}`}>
-            <label htmlFor={`${formId}-${field.key}`} className="mb-1.5 block text-sm text-[#A7ADBB]">{field.label}</label>
-            <input
-              id={`${formId}-${field.key}`}
-              type={field.type ?? 'text'}
-              required
-              maxLength={field.key === 'email' ? 320 : undefined}
-              value={values[field.key]}
-              onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
-              className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
-            />
-          </div>
-        ))}
+        <div>
+          <label htmlFor={`${formId}-name`} className="mb-1.5 block text-sm text-[#A7ADBB]">Full name</label>
+          <input id={`${formId}-name`} required value={values.name} onChange={(event) => setValues({ ...values, name: event.target.value })} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400" />
+        </div>
+        <div>
+          <label htmlFor={`${formId}-email`} className="mb-1.5 block text-sm text-[#A7ADBB]">Email</label>
+          <input id={`${formId}-email`} type="email" required maxLength={320} value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400" />
+        </div>
+        <div>
+          <label htmlFor={`${formId}-department`} className="mb-1.5 block text-sm text-[#A7ADBB]">Department</label>
+          <select id={`${formId}-department`} required value={values.department} onChange={(event) => updateEmployeeForm(values, setValues, 'department', event.target.value)} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400">
+            <option value="">Select a department</option>
+            {departments.map((department) => <option key={department} value={department}>{department}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${formId}-role`} className="mb-1.5 block text-sm text-[#A7ADBB]">Job role</label>
+          <select id={`${formId}-role`} required disabled={!values.department} value={values.role} onChange={(event) => updateEmployeeForm(values, setValues, 'role', event.target.value)} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400 disabled:opacity-50">
+            <option value="">Select a role</option>
+            {roles.map((role) => <option key={role} value={role}>{role}</option>)}
+          </select>
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor={`${formId}-template`} className="mb-1.5 block text-sm text-[#A7ADBB]">Onboarding template</label>
+          <select id={`${formId}-template`} value={values.template_id ?? ''} onChange={(event) => setValues({ ...values, template_id: event.target.value ? Number(event.target.value) : null })} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400">
+            <option value="">No template selected</option>
+            {matchingTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+          </select>
+          <p className="mt-1.5 text-xs text-[#858C9A]">
+            {selectedTemplate?.description ?? (matchingTemplates.length === 0
+              ? 'No active template matches this department and role. You can save the employee without a template.'
+              : 'A matching template is suggested. You can change it or select no template.')}
+          </p>
+        </div>
       </div>
     )
   }
@@ -215,6 +292,7 @@ export default function EmployeeManagement() {
                       <div className="min-w-0"><p className="text-[11px] uppercase tracking-wide text-[#858C9A]">Email</p><p className="mt-1 break-all text-sm text-[#D4D8E1]">{employee.email}</p></div>
                       <div><p className="text-[11px] uppercase tracking-wide text-[#858C9A]">Department</p><p className="mt-1 text-sm text-[#D4D8E1]">{employee.department}</p></div>
                       <div><p className="text-[11px] uppercase tracking-wide text-[#858C9A]">Job role</p><p className="mt-1 text-sm text-[#D4D8E1]">{employee.role}</p></div>
+                      <div><p className="text-[11px] uppercase tracking-wide text-[#858C9A]">Template</p><p className="mt-1 text-sm text-[#D4D8E1]">{employee.onboarding_template?.name ?? 'None selected'}</p></div>
                       <div><p className="text-[11px] uppercase tracking-wide text-[#858C9A]">Account</p><span className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${accountStatus.classes}`}>{accountStatus.label}</span></div>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
@@ -242,7 +320,7 @@ export default function EmployeeManagement() {
               <button type="button" onClick={() => setEditingEmployee(null)} disabled={saving} aria-label="Close edit form" className="rounded-lg px-2 py-1 text-[#A7ADBB] hover:bg-[#353943]">Close</button>
             </div>
             {error && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-950/30 p-3 text-sm text-rose-200">{error}</p>}
-            {renderEmployeeForm(editForm, setEditForm, 'edit-employee')}
+            {renderEmployeeForm(editForm, setEditForm, 'edit-employee', editingEmployee)}
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingEmployee(null)} disabled={saving} className="rounded-lg px-4 py-2 text-sm text-[#A7ADBB] hover:bg-[#353943]">Cancel</button>
               <button type="submit" disabled={saving} className="rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-400 disabled:opacity-60">{saving ? 'Saving...' : 'Save changes'}</button>

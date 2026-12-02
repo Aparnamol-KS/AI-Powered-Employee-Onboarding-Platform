@@ -3,12 +3,13 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.database import Base
 
 if TYPE_CHECKING:
+    from backend.app.models.onboarding_template import OnboardingTemplate
     from backend.app.models.onboarding_plan import OnboardingPlan
 
 
@@ -25,6 +26,16 @@ class Employee(Base):
         DateTime(timezone=True),
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
+    )
+    template_id: Mapped[int | None] = mapped_column(
+        ForeignKey("onboarding_templates.id", name="fk_employees_template_id_onboarding_templates"),
+        nullable=True,
+        index=True,
+    )
+
+    onboarding_template: Mapped["OnboardingTemplate | None"] = relationship(
+        "OnboardingTemplate",
+        back_populates="employees",
     )
 
     onboarding_plans: Mapped[list["OnboardingPlan"]] = relationship(

@@ -14,11 +14,7 @@ from backend.app.schemas.onboarding_plan import (
     OnboardingPlanDetailResponse,
     OnboardingPlanResponse,
 )
-from backend.app.services.plan_templates import (
-    TemplateConfigurationError,
-    UnsupportedRoleError,
-    find_template,
-)
+from backend.app.services.onboarding_template_service import get_active_template
 
 router = APIRouter(tags=["onboarding plans"])
 
@@ -142,41 +138,41 @@ def generate_onboarding_plan(
             detail="Employee not found.",
         )
 
-    try:
-        template = find_template(employee.role, employee.department)
-    except UnsupportedRoleError as exc:
+    if employee.template_id is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="No onboarding template is available for this employee.",
-        ) from exc
-    except TemplateConfigurationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Onboarding template configuration is invalid.",
-        ) from exc
+            detail="Select an active onboarding template for this employee before generating a plan.",
+        )
 
-    plan = OnboardingPlan(employee_id=employee.id, title=template.plan_title)
-    task_ids: dict[str, int] = {}
+    template = get_active_template(db, employee.template_id)
+    if template is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The employee's selected onboarding template is unavailable. Select an active template before generating a plan.",
+        )
+
+    plan = OnboardingPlan(employee_id=employee.id, title=template.name)
+    task_ids: dict[int, int] = {}
 
     try:
         db.add(plan)
         db.flush()
 
-        for position, template_task in enumerate(template.tasks, start=1):
+        for template_task in template.tasks:
             task = Task(
                 plan_id=plan.id,
                 title=template_task.title,
                 description=template_task.description,
-                position=position,
+                position=template_task.position,
                 depends_on_task_id=(
-                    task_ids[template_task.depends_on]
-                    if template_task.depends_on is not None
+                    task_ids[template_task.depends_on_task_id]
+                    if template_task.depends_on_task_id is not None
                     else None
                 ),
             )
             db.add(task)
             db.flush()
-            task_ids[template_task.key] = task.id
+            task_ids[template_task.id] = task.id
 
         db.commit()
     except Exception as exc:

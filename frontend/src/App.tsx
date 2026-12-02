@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from './components/auth/AuthContext'
 import { EmployeeSelector } from './components/dashboard/EmployeeSelector'
 import { ChatInput } from './components/knowledge/ChatInput'
 import { ChatMessage, type ConversationMessage } from './components/knowledge/ChatMessage'
@@ -13,9 +14,11 @@ import type { NextTaskResponse, OnboardingPlan, OnboardingPlanDetail } from './t
 import { PlanSelector } from './components/dashboard/PlanSelector'
 import { ProgressOverview } from './components/dashboard/ProgressOverview'
 import { TaskList } from './components/dashboard/TaskList'
+import { getTaskCompletionErrorMessage } from './utils/apiErrors'
 import './App.css'
 import Invitations from './pages/admin/Invitations'
 import EmployeeManagement from './pages/admin/EmployeeManagement'
+import OnboardingPlanManagement from './pages/admin/OnboardingPlanManagement'
 
 type AppView = 'employees' | 'employeeOverview' | 'planDetails' | 'knowledge'
 
@@ -29,21 +32,13 @@ function getFriendlyError(error: unknown): string {
   return 'We could not reach the Knowledge Assistant. Check your connection and try again.'
 }
 
-function getTaskCompletionError(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'response' in error) {
-    const status = (error as { response?: { status?: number } }).response?.status
-    if (status === 409) return 'Complete this task’s prerequisite first, then try again.'
-    if (status === 404) return 'This task could not be found. Try refreshing the plan.'
-  }
-
-  return 'The task could not be completed. Please try again.'
-}
-
 function App() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { user, logout } = useAuth()
   const showingInvitations = location.pathname.startsWith('/admin/invitations')
   const showingEmployeeManagement = location.pathname.startsWith('/admin/employee-management')
+  const showingPlanManagement = location.pathname.startsWith('/admin/onboarding-plans')
   const [view, setView] = useState<AppView>('employees')
   const [employees, setEmployees] = useState<Employee[]>([])
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null)
@@ -71,6 +66,7 @@ function App() {
   const [messages, setMessages] = useState<ConversationMessage[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<{ question: string; message: string } | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
   const requestInProgress = useRef(false)
   const completionRequestsInProgress = useRef(new Set<number>())
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -301,7 +297,7 @@ function App() {
       refreshNextTask(requestPlanId)
     } catch (completionError) {
       if (selectedPlanIdRef.current === requestPlanId) {
-        setCompletionErrors((current) => ({ ...current, [taskId]: getTaskCompletionError(completionError) }))
+        setCompletionErrors((current) => ({ ...current, [taskId]: getTaskCompletionErrorMessage(completionError) }))
       }
     } finally {
       completionRequestsInProgress.current.delete(taskId)
@@ -340,58 +336,73 @@ function App() {
     }
   }
 
+  async function handleSignOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await logout()
+    } catch {
+      // AuthContext clears local authentication state even if the request fails.
+    } finally {
+      navigate('/login', { replace: true })
+      setSigningOut(false)
+    }
+  }
+
+  const navItemClass = (active: boolean) => (
+    `flex shrink-0 items-center rounded-lg px-3 py-2.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 ${active ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`
+  )
+  const overviewActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && view !== 'knowledge'
+  const knowledgeActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && view === 'knowledge'
+
   return (
-    <div className="app-shell flex flex-col overflow-hidden bg-[#17191F] text-[#F1F3F8]">
-      <header className="shrink-0 border-b border-[#353943] bg-[#20232B]">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between  px-4 py-2 sm:px-6">
+    <div className="app-shell flex flex-col overflow-hidden bg-[#17191F] text-[#F1F3F8] lg:flex-row">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-[#353943] bg-[#20232B] p-5 lg:flex" aria-label="Admin sidebar">
+        <a href="#top" className="flex items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-400">
+          <span className="grid size-8 place-items-center rounded-lg bg-indigo-500 text-base font-bold text-white" aria-hidden="true">O</span>
+          <span className="text-base font-semibold tracking-tight">OnboardIQ</span>
+        </a>
+        <p className="mt-1 pl-11 text-xs text-[#858C9A]">Admin workspace</p>
+        <nav aria-label="Admin navigation" className="mt-8 flex flex-1 flex-col gap-1">
+          <button type="button" aria-pressed={overviewActive} onClick={() => { setView('employees'); navigate('/admin') }} className={navItemClass(overviewActive)}>Overview</button>
+          <button type="button" aria-pressed={showingEmployeeManagement} onClick={() => navigate('/admin/employee-management')} className={navItemClass(showingEmployeeManagement)}>Employees</button>
+          <button type="button" aria-pressed={knowledgeActive} onClick={() => { setView('knowledge'); navigate('/admin') }} className={navItemClass(knowledgeActive)}>Knowledge Assistant</button>
+          <button type="button" aria-pressed={showingInvitations} onClick={() => navigate('/admin/invitations')} className={navItemClass(showingInvitations)}>Invitations</button>
+          <button type="button" aria-pressed={showingPlanManagement} onClick={() => navigate('/admin/onboarding-plans')} className={navItemClass(showingPlanManagement)}>Onboarding Plans</button>
+        </nav>
+        <div className="mt-auto border-t border-[#353943] pt-4">
+          <p className="truncate text-sm font-medium text-[#F1F3F8]">{user?.email ?? 'Administrator'}</p>
+          <p className="mt-1 text-xs capitalize text-[#858C9A]">{user?.role ?? 'admin'}</p>
+          <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} className="mt-4 w-full rounded-lg px-3 py-2 text-left text-sm text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 disabled:opacity-60">
+            {signingOut ? 'Signing out...' : 'Sign Out'}
+          </button>
+        </div>
+      </aside>
+
+      <header className="shrink-0 border-b border-[#353943] bg-[#20232B] lg:hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-2">
           <a href="#top" className="flex items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-indigo-400 sm:gap-3">
             <span className="grid size-8 place-items-center rounded-lg bg-indigo-500 text-base font-bold text-white" aria-hidden="true">O</span>
             <span className="text-base font-semibold tracking-tight">OnboardIQ</span>
           </a>
-          <nav aria-label="Main navigation" className="flex min-w-0 items-center gap-1 overflow-x-auto">
-            <button
-              type="button"
-              aria-pressed={!showingInvitations && !showingEmployeeManagement && view !== 'knowledge'}
-              onClick={() => { setView('employees'); navigate('/admin') }}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${!showingInvitations && !showingEmployeeManagement && view !== 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
-            >
-              Employees
-            </button>
-            <button
-              type="button"
-              aria-pressed={view === 'knowledge'}
-              onClick={() => { setView('knowledge'); navigate('/admin') }}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${view === 'knowledge' ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
-            >
-              <span className="sm:hidden">Assistant</span>
-              <span className="hidden sm:inline">Knowledge Assistant</span>
-            </button>
-            <button
-              type="button"
-              aria-pressed={showingInvitations}
-              onClick={() => navigate('/admin/invitations')}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingInvitations ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
-            >
-              Invitations
-            </button>
-            <button
-              type="button"
-              aria-pressed={showingEmployeeManagement}
-              onClick={() => navigate('/admin/employee-management')}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 sm:px-3 sm:text-sm ${showingEmployeeManagement ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`}
-            >
-              <span className="sm:hidden">Manage</span>
-              <span className="hidden sm:inline">Employee Management</span>
-            </button>
-          </nav>
+          <button type="button" onClick={() => void handleSignOut()} disabled={signingOut} className="shrink-0 rounded-lg border border-[#353943] px-3 py-2 text-xs font-medium text-[#D4D8E1] hover:bg-[#2A2E38] disabled:opacity-60">{signingOut ? 'Signing out...' : 'Sign Out'}</button>
         </div>
+        <nav aria-label="Admin navigation" className="flex gap-1 overflow-x-auto px-3 pb-2">
+          <button type="button" aria-pressed={overviewActive} onClick={() => { setView('employees'); navigate('/admin') }} className={navItemClass(overviewActive)}>Overview</button>
+          <button type="button" aria-pressed={showingEmployeeManagement} onClick={() => navigate('/admin/employee-management')} className={navItemClass(showingEmployeeManagement)}>Employees</button>
+          <button type="button" aria-pressed={knowledgeActive} onClick={() => { setView('knowledge'); navigate('/admin') }} className={navItemClass(knowledgeActive)}>Assistant</button>
+          <button type="button" aria-pressed={showingInvitations} onClick={() => navigate('/admin/invitations')} className={navItemClass(showingInvitations)}>Invitations</button>
+          <button type="button" aria-pressed={showingPlanManagement} onClick={() => navigate('/admin/onboarding-plans')} className={navItemClass(showingPlanManagement)}>Onboarding Plans</button>
+        </nav>
       </header>
 
-      <main id="top" className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-4 py-3 sm:px-6 sm:py-4">
+      <main id="top" className="mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden px-4 py-3 sm:px-6 sm:py-4 lg:ml-64">
         {showingInvitations ? (
           <Invitations />
         ) : showingEmployeeManagement ? (
           <EmployeeManagement />
+        ) : showingPlanManagement ? (
+          <OnboardingPlanManagement />
         ) : view === 'employees' ? (
           <section aria-labelledby="employees-title" className="scrollbar-hidden mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col overflow-y-auto">
             <div className="mb-6 shrink-0">

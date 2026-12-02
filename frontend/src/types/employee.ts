@@ -8,6 +8,8 @@ export type Employee = {
   role: string
   is_active: boolean
   created_at: string
+  template_id?: number | null
+  onboarding_template?: { id: number; name: string } | null
   account_status?: EmployeeAccountStatus
   invitation_eligible?: boolean
 }
@@ -17,6 +19,7 @@ export type EmployeeCreateRequest = {
   email: string
   department: string
   role: string
+  template_id?: number | null
 }
 
 export type EmployeeUpdateRequest = Partial<EmployeeCreateRequest>

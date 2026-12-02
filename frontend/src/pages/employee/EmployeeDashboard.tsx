@@ -8,6 +8,7 @@ import {
     getPlanDetails,
 } from '../../services/onboardingPlanApi'
 import { getNextTask, completeTask } from '../../services/taskApi'
+import { getApiErrorMessage, getTaskCompletionErrorMessage } from '../../utils/apiErrors'
 import type { Employee } from '../../types/employee'
 import type {
     OnboardingPlan,
@@ -68,11 +69,7 @@ export default function EmployeeDashboard() {
                 nextTask,
             })
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : 'Unable to load your dashboard.',
-            )
+            setError(getApiErrorMessage(err, 'Unable to load your dashboard.'))
         } finally {
             setLoading(false)
         }
@@ -90,11 +87,7 @@ export default function EmployeeDashboard() {
             await completeTask(taskId)
             await loadDashboard()
         } catch (err) {
-            setError(
-                err instanceof Error
-                    ? err.message
-                    : 'Unable to complete this task.',
-            )
+            setError(getTaskCompletionErrorMessage(err))
         } finally {
             setCompletingTaskId(null)
         }
@@ -316,42 +309,54 @@ export default function EmployeeDashboard() {
                                 </div>
                             )}
 
-                            {data.plans.map((plan) => (
-                                <div
-                                    key={plan.id}
-                                    className="rounded-2xl border border-white/10 bg-[#1b1e26] p-6"
-                                >
-                                    <div className="mb-5 flex items-center justify-between gap-3">
-                                        <h4 className="font-semibold text-white">
-                                            {plan.title}
-                                        </h4>
-                                        <span className="text-xs text-gray-500">
-                                            {plan.tasks.filter(
-                                                (task) => task.status === 'completed',
-                                            ).length}
-                                            /{plan.tasks.length} completed
-                                        </span>
-                                    </div>
+                            {data.plans.map((plan) => {
+                                const orderedTasks = [...plan.tasks].sort(
+                                    (first, second) => first.position - second.position || first.id - second.id,
+                                )
+                                const tasksById = new Map(
+                                    orderedTasks.map((task) => [task.id, task]),
+                                )
 
-                                    {plan.tasks.length === 0 ? (
-                                        <p className="text-sm text-gray-500">
-                                            No tasks in this plan yet.
-                                        </p>
-                                    ) : (
-                                        <div className="space-y-3">
-                                            {plan.tasks.map((task) => (
-                                                <TaskRow
-                                                    key={task.id}
-                                                    task={task}
-                                                    completing={completingTaskId === task.id}
-                                                    disabled={completingTaskId !== null}
-                                                    onComplete={() => void handleCompleteTask(task.id)}
-                                                />
-                                            ))}
+                                return (
+                                    <div
+                                        key={plan.id}
+                                        className="rounded-2xl border border-white/10 bg-[#1b1e26] p-6"
+                                    >
+                                        <div className="mb-5 flex items-center justify-between gap-3">
+                                            <h4 className="font-semibold text-white">
+                                                {plan.title}
+                                            </h4>
+                                            <span className="text-xs text-gray-500">
+                                                {plan.tasks.filter(
+                                                    (task) => task.status === 'completed',
+                                                ).length}
+                                                /{plan.tasks.length} completed
+                                            </span>
                                         </div>
-                                    )}
-                                </div>
-                            ))}
+
+                                        {plan.tasks.length === 0 ? (
+                                            <p className="text-sm text-gray-500">
+                                                No tasks in this plan yet.
+                                            </p>
+                                        ) : (
+                                            <div className="space-y-3">
+                                                {orderedTasks.map((task) => (
+                                                    <TaskRow
+                                                        key={task.id}
+                                                        task={task}
+                                                        prerequisite={task.depends_on_task_id === null
+                                                            ? null
+                                                            : tasksById.get(task.depends_on_task_id)}
+                                                        completing={completingTaskId === task.id}
+                                                        disabled={completingTaskId !== null}
+                                                        onComplete={() => void handleCompleteTask(task.id)}
+                                                    />
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                )
+                            })}
                         </section>
                     </div>
                     <EmployeeAgentChat onRequestSettled={loadDashboard} />
@@ -373,11 +378,13 @@ function InfoCard({ label, value }: { label: string; value: string }) {
 
 function TaskRow({
     task,
+    prerequisite,
     completing,
     disabled,
     onComplete,
 }: {
     task: Task
+    prerequisite: Task | null | undefined
     completing: boolean
     disabled: boolean
     onComplete: () => void
@@ -400,7 +407,9 @@ function TaskRow({
                 )}
                 {task.depends_on_task_id !== null && (
                     <p className="mt-2 text-xs text-gray-500">
-                        Has a prerequisite task
+                        Prerequisite: {prerequisite
+                            ? `${prerequisite.title} (${prerequisite.status === 'completed' ? 'completed' : 'pending'})`
+                            : 'This prerequisite could not be found in this plan.'}
                     </p>
                 )}
             </div>

@@ -1,37 +1,15 @@
 {
-  "role": "AI Engineer",
-  "department": "AI Engineering",
-  "plan_title": "AI Engineer - First Week",
+  "code": "ai-ml-engineer",
+  "name": "AI/ML Engineer Onboarding",
+  "department": "AI & Data",
+  "role": "AI/ML Engineer",
+  "description": "A guided introduction to the AI product, data safeguards, model evaluation, and reproducible experimentation.",
   "tasks": [
-    {
-      "key": "workstation_setup",
-      "title": "Set up your development workstation",
-      "description": "Confirm your company account and install the standard development tools.",
-      "depends_on": null
-    },
-    {
-      "key": "python_environment",
-      "title": "Prepare the Python environment",
-      "description": "Install the project Python version and verify the existing environment setup.",
-      "depends_on": "workstation_setup"
-    },
-    {
-      "key": "ai_project_orientation",
-      "title": "Review the AI project workflow",
-      "description": "Learn how the application connects model-backed features to its API and data.",
-      "depends_on": "python_environment"
-    },
-    {
-      "key": "run_baseline",
-      "title": "Run the existing baseline workflow",
-      "description": "Run the available example or test workflow and record the expected output.",
-      "depends_on": "ai_project_orientation"
-    },
-    {
-      "key": "review_data_guidance",
-      "title": "Review data handling and evaluation guidance",
-      "description": "Find the project guidance for data use, evaluation, and documenting results.",
-      "depends_on": "run_baseline"
-    }
+    { "key": "product-context", "title": "Meet the AI & Data team and learn the product context", "description": "Review the product goals, meet your technical partners, and identify the approved documentation and data-handling guidance for your work.", "position": 1, "depends_on": null },
+    { "key": "python-tooling", "title": "Prepare the Python and experiment environment", "description": "Set up the repository's Python environment and learn where experiment configuration, dependencies, and reproducibility notes are maintained.", "position": 2, "depends_on": "product-context" },
+    { "key": "ai-system-map", "title": "Map the existing AI request and retrieval flow", "description": "Trace an existing AI-backed request through API validation, retrieval or model invocation, output validation, and source handling.", "position": 3, "depends_on": "python-tooling" },
+    { "key": "data-safety", "title": "Review data access and model-use safeguards", "description": "Read the applicable data classification and model-use guidance before accessing datasets or sending content to external model providers.", "position": 4, "depends_on": "ai-system-map" },
+    { "key": "evaluation-baseline", "title": "Reproduce and document a model evaluation baseline", "description": "Run the approved local evaluation workflow, verify its inputs and metrics, and record the model and configuration used without changing production settings.", "position": 5, "depends_on": "data-safety" },
+    { "key": "reviewed-experiment", "title": "Propose a small, reviewable model experiment", "description": "Agree on a scoped experiment with your mentor, define a measurable outcome, and submit the results and limitations for team review.", "position": 6, "depends_on": "evaluation-baseline" }
   ]
 }

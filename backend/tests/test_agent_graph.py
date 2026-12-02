@@ -121,3 +121,10 @@ def test_tool_result_is_added_to_conversation_before_assistant_reply() -> None:
         for message in model.second_call_messages
     )
     assert EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+def test_system_prompt_hides_internal_ids_and_requires_real_prerequisite_facts() -> None:
+    assert "never show task IDs, plan IDs, or database positions" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "never infer one from nearby tasks, IDs, or ordering" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "prerequisite title, description, and current status" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "Never mention tool names" in EMPLOYEE_AGENT_SYSTEM_PROMPT

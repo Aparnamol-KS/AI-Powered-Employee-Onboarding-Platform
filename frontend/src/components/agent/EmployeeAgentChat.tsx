@@ -1,7 +1,7 @@
-import axios from 'axios'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { MarkdownResponse } from './MarkdownResponse'
 import { sendAgentMessage } from '../../services/agentApi'
+import { getApiErrorMessage, getApiErrorStatus } from '../../utils/apiErrors'
 
 type ChatEntry = {
   id: string
@@ -14,12 +14,14 @@ type EmployeeAgentChatProps = {
 }
 
 function getErrorMessage(error: unknown): string {
-  if (axios.isAxiosError<{ detail?: string }>(error)) {
-    const detail = error.response?.data?.detail
-    if (typeof detail === 'string') return detail
-    if (!error.response) return 'The AI Coworker could not be reached. Check your connection and try again.'
+  if (getApiErrorStatus(error) === 409) {
+    return `Task completion was blocked: ${getApiErrorMessage(error, 'the prerequisite is not complete yet.')}`
   }
-  return 'The AI Coworker could not complete that request. Please try again.'
+
+  return getApiErrorMessage(
+    error,
+    'The AI Coworker could not complete that request. Please try again.',
+  )
 }
 
 export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentChatProps) {

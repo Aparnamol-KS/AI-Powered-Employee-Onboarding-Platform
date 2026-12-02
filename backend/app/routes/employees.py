@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.app.database import get_db
 from backend.app.dependencies.auth import (
@@ -11,12 +11,16 @@ from backend.app.dependencies.auth import (
     require_admin,
     require_trusted_origin,
 )
-from backend.app.models import Employee, Invitation, ManagerAssignment, User
+from backend.app.models import Employee, Invitation, ManagerAssignment, OnboardingTemplate, User
 from backend.app.schemas.employee import (
     EmployeeAccountStatus,
     EmployeeCreate,
     EmployeeResponse,
     EmployeeUpdate,
+)
+from backend.app.services.onboarding_template_service import (
+    get_active_template,
+    template_matches_employee,
 )
 
 router = APIRouter(prefix="/employees", tags=["employees"])
@@ -34,7 +38,22 @@ def create_employee(
     admin: User = Depends(require_admin),
 ) -> Employee:
     del admin
-    employee = Employee(**employee_data.model_dump())
+    employee_data_values = employee_data.model_dump()
+    template_id = employee_data_values.pop("template_id")
+    template = None
+    if template_id is not None:
+        template = get_active_template(db, template_id)
+        if template is None or not template_matches_employee(
+            template,
+            department=employee_data.department,
+            role=employee_data.role,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Select an active template that matches the employee's department and role.",
+            )
+
+    employee = Employee(**employee_data_values, onboarding_template=template)
     db.add(employee)
 
     try:
@@ -59,7 +78,7 @@ def list_employees(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[Employee]:
-    statement = select(Employee)
+    statement = select(Employee).options(selectinload(Employee.onboarding_template))
 
     if current_user.role == "employee":
         if current_user.employee_id is None:
@@ -207,6 +226,36 @@ def update_employee(
         )
 
     changes = employee_data.model_dump(exclude_unset=True)
+    selected_template: OnboardingTemplate | None = None
+    department = changes.get("department", employee.department)
+    role = changes.get("role", employee.role)
+    if "template_id" in changes:
+        template_id = changes["template_id"]
+        if template_id is not None:
+            selected_template = get_active_template(db, template_id)
+            if selected_template is None or not template_matches_employee(
+                selected_template,
+                department=department,
+                role=role,
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Select an active template that matches the employee's department and role.",
+                )
+    elif "department" in changes or "role" in changes:
+        if employee.template_id is not None:
+            selected_template = db.get(OnboardingTemplate, employee.template_id)
+            if (
+                selected_template is None
+                or not selected_template.is_active
+                or not template_matches_employee(
+                    selected_template,
+                    department=department,
+                    role=role,
+                )
+            ):
+                changes["template_id"] = None
+
     new_email = changes.get("email")
     old_email = employee.email.strip().lower()
     if new_email is not None and new_email != old_email:
@@ -240,6 +289,8 @@ def update_employee(
 
     for field_name, value in changes.items():
         setattr(employee, field_name, value)
+    if "template_id" in changes:
+        employee.onboarding_template = selected_template if changes["template_id"] is not None else None
 
     try:
         db.commit()

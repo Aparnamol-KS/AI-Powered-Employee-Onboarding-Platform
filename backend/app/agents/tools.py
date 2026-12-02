@@ -13,21 +13,36 @@ from backend.app.services.task_service import (
     PrerequisiteNotCompletedError,
     TaskNotFoundError,
     complete_employee_task,
+    get_task,
     list_employee_tasks,
     recommend_employee_next_task,
 )
 from backend.app.services.vector_store import VectorStore
 
 
+def _prerequisite_details(task: Task) -> dict[str, object]:
+    if task.depends_on_task_id is None:
+        return {"status": "none", "title": None, "description": None}
+
+    prerequisite = task.prerequisite
+    if prerequisite is None or prerequisite.plan_id != task.plan_id:
+        return {"status": "unavailable", "title": None, "description": None}
+
+    return {
+        "status": prerequisite.status,
+        "title": prerequisite.title,
+        "description": prerequisite.description,
+    }
+
+
 def _task_details(task: Task) -> dict[str, object]:
     return {
+        # The identifier is present only so the model can call complete_task.
         "task_id": task.id,
-        "plan_id": task.plan_id,
         "title": task.title,
         "description": task.description,
         "status": task.status,
-        "position": task.position,
-        "depends_on_task_id": task.depends_on_task_id,
+        "prerequisite": _prerequisite_details(task),
     }
 
 
@@ -41,14 +56,32 @@ def create_employee_tools(
 
     @tool
     def get_my_tasks() -> str:
-        """Return this employee's onboarding tasks in plan order."""
+        """Return this employee's tasks grouped by plan and ordered within each plan."""
         with session_factory() as db:
             tasks = list_employee_tasks(db, employee_id)
-            return json.dumps({"tasks": [_task_details(task) for task in tasks]})
+            plans_by_id: dict[int, dict[str, object]] = {}
+            plans: list[dict[str, object]] = []
+            for task in tasks:
+                if task.plan_id not in plans_by_id:
+                    plan = task.plan
+                    plan_details: dict[str, object] = {
+                        "title": plan.title,
+                        "created_at": plan.created_at.isoformat(),
+                        "tasks": [],
+                    }
+                    plans_by_id[task.plan_id] = plan_details
+                    plans.append(plan_details)
+                plan_tasks = plans_by_id[task.plan_id]["tasks"]
+                assert isinstance(plan_tasks, list)
+                plan_tasks.append(_task_details(task))
+            result: dict[str, object] = {"plans": plans}
+            if not plans:
+                result["message"] = "No onboarding tasks are currently assigned."
+            return json.dumps(result, ensure_ascii=False)
 
     @tool
     def get_next_task() -> str:
-        """Return this employee's next available onboarding task, if any."""
+        """Return the next available task, with its plan and actual prerequisite details."""
         with session_factory() as db:
             task = recommend_employee_next_task(db, employee_id)
             if task is None:
@@ -58,11 +91,18 @@ def create_employee_tools(
                         "message": "There is no available onboarding task right now.",
                     }
                 )
-            return json.dumps({"task": _task_details(task)})
+            return json.dumps(
+                {
+                    "plan_title": task.plan.title,
+                    "plan_created_at": task.plan.created_at.isoformat(),
+                    "task": _task_details(task),
+                },
+                ensure_ascii=False,
+            )
 
     @tool
     def complete_task(task_id: int) -> str:
-        """Complete one of this employee's tasks after backend validation."""
+        """Complete a task using its internal task_id from task results; never show that ID to the employee."""
         with session_factory() as db:
             try:
                 task = complete_employee_task(db, employee_id, task_id)
@@ -74,10 +114,15 @@ def create_employee_tools(
                     }
                 )
             except PrerequisiteNotCompletedError:
+                # The service has already established task ownership before raising
+                # this exception, so this lookup can safely supply the blocker facts.
+                blocked_task = get_task(db, task_id)
                 return json.dumps(
                     {
                         "status": "blocked",
-                        "message": "Complete the prerequisite task before this task.",
+                        "message": "This task cannot be completed until its prerequisite is completed.",
+                        "task_title": blocked_task.title,
+                        "prerequisite": _prerequisite_details(blocked_task),
                     }
                 )
 

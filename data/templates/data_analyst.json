@@ -1,0 +1,15 @@
+{
+  "code": "data-analyst",
+  "name": "Data Analyst Onboarding",
+  "department": "AI & Data",
+  "role": "Data Analyst",
+  "description": "A practical start in understanding approved data sources, validating analysis, and communicating findings responsibly.",
+  "tasks": [
+    { "key": "stakeholders", "title": "Meet analysis stakeholders and review team goals", "description": "Learn which decisions the team supports, meet your primary partners, and review the documentation available for your initial work.", "position": 1, "depends_on": null },
+    { "key": "data-access", "title": "Review data access and privacy guidance", "description": "Understand the approved access-request process and the rules for handling, sharing, and retaining company data before querying it.", "position": 2, "depends_on": "stakeholders" },
+    { "key": "source-catalog", "title": "Learn the available data sources and definitions", "description": "Review the provided data dictionary or source documentation with a teammate and note ownership, refresh timing, and known limitations.", "position": 3, "depends_on": "data-access" },
+    { "key": "analysis-environment", "title": "Set up the approved analysis environment", "description": "Configure the tools documented for your role and verify that you can access only the datasets and environments approved for your work.", "position": 4, "depends_on": "source-catalog" },
+    { "key": "quality-check", "title": "Validate a small dataset before analysis", "description": "With a teammate, check a permitted sample for completeness, duplicates, and unexpected values; record assumptions rather than silently changing source data.", "position": 5, "depends_on": "analysis-environment" },
+    { "key": "findings-review", "title": "Present a short analysis with limitations", "description": "Prepare a concise result for your mentor, include the source and method, and distinguish observed facts from assumptions or recommendations.", "position": 6, "depends_on": "quality-check" }
+  ]
+}

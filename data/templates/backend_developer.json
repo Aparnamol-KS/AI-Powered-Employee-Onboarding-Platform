@@ -1,37 +1,15 @@
 {
-  "role": "Backend Developer",
+  "code": "backend-developer",
+  "name": "Backend Developer Onboarding",
   "department": "Engineering",
-  "plan_title": "Backend Developer - First Week",
+  "role": "Backend Developer",
+  "description": "A first-week path through the backend service, local development workflow, and a small reviewed change.",
   "tasks": [
-    {
-      "key": "workstation_setup",
-      "title": "Set up your development workstation",
-      "description": "Confirm your company account and install the standard development tools.",
-      "depends_on": null
-    },
-    {
-      "key": "python_setup",
-      "title": "Install Python and project dependencies",
-      "description": "Install the project Python version and prepare its virtual environment.",
-      "depends_on": "workstation_setup"
-    },
-    {
-      "key": "repository_orientation",
-      "title": "Explore the backend repository",
-      "description": "Review the application structure, API modules, and project instructions.",
-      "depends_on": "python_setup"
-    },
-    {
-      "key": "run_application",
-      "title": "Run the application and backend tests",
-      "description": "Start the local API and run its tests to confirm your setup works.",
-      "depends_on": "repository_orientation"
-    },
-    {
-      "key": "review_api_flow",
-      "title": "Trace one API request through the backend",
-      "description": "Follow a request from its route through the service and database layers.",
-      "depends_on": "run_application"
-    }
+    { "key": "company-context", "title": "Meet the team and review onboarding guidance", "description": "Meet your engineering contacts, learn how the team organizes work, and review the onboarding and security guidance provided to you.", "position": 1, "depends_on": null },
+    { "key": "secure-workstation", "title": "Prepare your workstation and development access", "description": "Set up your approved workstation, confirm account access, and review the documented process for requesting repository and development-environment permissions.", "position": 2, "depends_on": "company-context" },
+    { "key": "python-environment", "title": "Set up the backend Python environment", "description": "Install the repository's specified Python version, create the project virtual environment, and install dependencies using the documented workflow.", "position": 3, "depends_on": "secure-workstation" },
+    { "key": "service-tour", "title": "Trace a backend request through the service", "description": "Follow one existing API request through its route, validation, service logic, SQLAlchemy session, and response schema.", "position": 4, "depends_on": "python-environment" },
+    { "key": "database-workflow", "title": "Review the database and migration workflow", "description": "Read the database setup notes and inspect how models, Alembic revisions, and isolated SQLite tests fit together. Do not run a migration against shared data.", "position": 5, "depends_on": "service-tour" },
+    { "key": "first-backend-change", "title": "Complete a small backend change and request review", "description": "Choose a scoped starter issue with your mentor, add or update a focused test, and submit the change for review using the team's documented Git workflow.", "position": 6, "depends_on": "database-workflow" }
   ]
 }

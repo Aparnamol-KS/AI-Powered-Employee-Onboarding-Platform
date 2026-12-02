@@ -332,6 +332,9 @@ def test_completion_is_blocked_until_prerequisite_is_completed(
     response = client.post(f"/tasks/{dependent['id']}/complete")
 
     assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Task cannot be completed until its prerequisite is completed."
+    }
     unchanged_task = client.get(f"/tasks/{dependent['id']}").json()
     assert unchanged_task["status"] == "pending"
     assert unchanged_task["completed_at"] is None

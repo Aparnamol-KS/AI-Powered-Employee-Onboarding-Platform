@@ -65,7 +65,7 @@ export function TaskList({
                   Prerequisite:{' '}
                   {prerequisite
                     ? `${prerequisite.title} (${prerequisite.status})`
-                    : `Task #${task.depends_on_task_id} unavailable`}
+                    : 'Prerequisite task unavailable'}
                 </p>
               )}
 

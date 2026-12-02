@@ -20,7 +20,7 @@ export function EmployeeSelector({
   }
 
   return (
-    <ul className="scrollbar-hidden max-h-[min(45dvh,24rem)] space-y-2 overflow-y-auto pr-1">
+    <ul className="scrollbar-hidden  space-y-2 overflow-y-auto pr-1">
       {employees.map((employee) => {
         const isSelected = employee.id === selectedEmployeeId
 
