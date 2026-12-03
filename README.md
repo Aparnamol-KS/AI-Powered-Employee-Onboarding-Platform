@@ -1,16 +1,12 @@
 # AI-Powered Employee Onboarding Platform
 
-An AI-powered employee onboarding platform that brings employee management, onboarding plans, task tracking, company knowledge retrieval, and intelligent AI assistance together in one place.
-
-## Overview
-
 Employee onboarding often involves multiple documents, repetitive administrative work, and several tasks that new employees need to complete. Employees may also struggle to find relevant company information or understand what they should do next.
 
 This project aims to simplify that process through a centralized platform where administrators can manage employees and onboarding workflows, while employees can track their progress and interact with an AI assistant.
 
 The platform combines traditional application workflows with AI capabilities to make employee onboarding more organized, accessible, and interactive.
 
----
+
 
 ## Key Features
 
@@ -64,13 +60,34 @@ The agent interprets employee requests and selects appropriate tools.
 Tools interact with existing backend services rather than directly modifying the database. Backend validation enforces employee ownership, task prerequisites, and other business rules.
 
 ### 6. Authentication and Authorization
-- Role-based access for employees, managers, and administrators.
+- Role-based access for employees and administrators.
 - Server-side session-based authentication.
 - Secure session cookies.
 - Invitation-based employee account activation.
 - Access control and employee-specific data restrictions.
 
----
+
+## System Architecture
+
+<img width="1672" height="941" alt="architecture of ai powered employee onboarding platform" src="https://github.com/user-attachments/assets/d7777926-1950-4732-807a-04194d2801b3" />
+
+### Presentation Layer
+React and TypeScript provide the user interface for administrators and employees.
+
+### Application Layer
+FastAPI handles authentication, authorization, employee management, onboarding plans, and task operations.
+
+### AI Layer
+This layer contains two main components:
+
+- **Knowledge Assistant:** Retrieves relevant information from company documents and generates context-grounded responses.
+- **AI Coworker:** Uses LangGraph to interpret requests and invoke backend tools to interact with application workflows.
+
+### Data Layer
+PostgreSQL stores application data, while the document retrieval pipeline uses a vector store for semantic search.
+
+
+
 
 ## Technology Stack
 
@@ -104,28 +121,6 @@ Tools interact with existing backend services rather than directly modifying the
 - pytest
 - uv
 
----
-
-## System Architecture
-
-The application follows a layered architecture.
-
-### Presentation Layer
-React and TypeScript provide the user interface for administrators and employees.
-
-### Application Layer
-FastAPI handles authentication, authorization, employee management, onboarding plans, and task operations.
-
-### AI Layer
-This layer contains two main components:
-
-- **Knowledge Assistant:** Retrieves relevant information from company documents and generates context-grounded responses.
-- **AI Coworker:** Uses LangGraph to interpret requests and invoke backend tools to interact with application workflows.
-
-### Data Layer
-PostgreSQL stores application data, while the document retrieval pipeline uses a vector store for semantic search.
-
----
 
 ## Application Workflow
 
@@ -140,7 +135,7 @@ PostgreSQL stores application data, while the document retrieval pipeline uses a
 9. The employee interacts with the AI Coworker to retrieve tasks, identify next steps, and complete eligible tasks.
 10. Task updates are persisted through backend services and reflected in the dashboard.
 
----
+
 
 ## Getting Started
 
@@ -161,25 +156,22 @@ cd AI-Powered-Employee-Onboarding-Platform
 
 ### 2. Backend Setup
 
-Create and activate a Python virtual environment if one does not already exist.
-
-Install backend dependencies:
+- Create and activate a Python virtual environment if one does not already exist.
+- Install backend dependencies:
 
 ```bash
 uv sync
 ```
 
-Configure the required environment variables using `.env.example` as a reference.
-
-Ensure PostgreSQL is running and the configured database exists.
-
-Apply database migrations:
+- Configure the required environment variables using `.env.example` as a reference.
+- Ensure PostgreSQL is running and the configured database exists.
+- Apply database migrations:
 
 ```bash
 uv run alembic upgrade head
 ```
 
-Start the backend server using the command configured for the project:
+- Start the backend server using the command configured for the project:
 
 ```bash
 uv run uvicorn backend.app.main:app --reload
@@ -189,7 +181,7 @@ uv run uvicorn backend.app.main:app --reload
 
 ### 3. Frontend Setup
 
-Open another terminal:
+- Open another terminal:
 
 ```bash
 cd frontend
@@ -197,12 +189,24 @@ npm install
 npm run dev
 ```
 
-Open the local development URL printed by Vite.
+- Open the local development URL printed by Vite.
 
 ### 4. Running Tests
 
-From the project root:
+- From the project root:
 
 ```bash
 uv run pytest
 ```
+
+## Future Enhancements
+
+Potential improvements include:
+
+- AI-assisted onboarding template generation from job descriptions and company documents.
+- Personalized onboarding plans based on employee skills and experience.
+- Intelligent progress monitoring and identification of onboarding blockers.
+- Persistent AI conversation context.
+- AI-generated onboarding assessments and quizzes.
+- Automated reminders and employee communication.
+- Advanced administrative analytics and reporting.
