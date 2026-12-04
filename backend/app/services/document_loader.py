@@ -1,10 +1,12 @@
 from dataclasses import dataclass
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
+import xml.etree.ElementTree as ET
 
 from pypdf import PdfReader
 
 DEFAULT_DOCUMENTS_ROOT = Path(__file__).resolve().parents[3] / "data" / "documents"
-SUPPORTED_EXTENSIONS = {".pdf", ".md", ".txt"}
+SUPPORTED_EXTENSIONS = {".pdf", ".md", ".txt", ".docx"}
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,34 @@ def load_document(path: Path, root: Path) -> list[LoadedDocument]:
                 page_number=None,
             )
         ]
+
+    if extension == ".docx":
+        try:
+            with ZipFile(document_path) as archive:
+                document_entry = archive.getinfo("word/document.xml")
+                if document_entry.file_size > 50 * 1024 * 1024:
+                    raise ValueError("DOCX content exceeds the extraction size limit.")
+                xml_bytes = archive.read(document_entry)
+            root_element = ET.fromstring(xml_bytes)
+            paragraphs = []
+            paragraph_tag = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"
+            text_tag = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+            for paragraph in root_element.iter(paragraph_tag):
+                paragraphs.append(
+                    "".join(node.text or "" for node in paragraph.iter(text_tag))
+                )
+            return [
+                LoadedDocument(
+                    text="\n".join(paragraphs),
+                    source_path=source_path,
+                    document_name=document_path.name,
+                    page_number=None,
+                )
+            ]
+        except (OSError, BadZipFile, KeyError, ET.ParseError, ValueError) as exc:
+            raise DocumentLoadError(
+                f"{source_path}: unable to read or extract DOCX text: {exc}"
+            ) from exc
 
     try:
         reader = PdfReader(document_path)

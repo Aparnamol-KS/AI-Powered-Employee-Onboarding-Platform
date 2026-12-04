@@ -1,5 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from pypdf import PdfWriter
@@ -40,6 +41,26 @@ def test_load_markdown_extracts_text_and_metadata(tmp_path: Path) -> None:
     assert documents[0].text == "# Development guide\n\nUse Python."
     assert documents[0].source_path == "guide.md"
     assert documents[0].document_name == "guide.md"
+    assert documents[0].page_number is None
+
+
+def test_load_docx_extracts_paragraph_text(tmp_path: Path) -> None:
+    path = tmp_path / "guide.docx"
+    document_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:body><w:p><w:r><w:t>First paragraph.</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t>Second paragraph.</w:t></w:r></w:p></w:body></w:document>'
+    )
+    with ZipFile(path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", document_xml)
+
+    documents = load_document(path, tmp_path)
+
+    assert len(documents) == 1
+    assert documents[0].text == "First paragraph.\nSecond paragraph."
+    assert documents[0].source_path == "guide.docx"
+    assert documents[0].document_name == "guide.docx"
     assert documents[0].page_number is None
 
 

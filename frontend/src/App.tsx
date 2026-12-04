@@ -19,6 +19,7 @@ import './App.css'
 import Invitations from './pages/admin/Invitations'
 import EmployeeManagement from './pages/admin/EmployeeManagement'
 import OnboardingPlanManagement from './pages/admin/OnboardingPlanManagement'
+import CompanyDocuments from './pages/admin/CompanyDocuments'
 
 type AppView = 'employees' | 'employeeOverview' | 'planDetails' | 'knowledge'
 
@@ -39,6 +40,7 @@ function App() {
   const showingInvitations = location.pathname.startsWith('/admin/invitations')
   const showingEmployeeManagement = location.pathname.startsWith('/admin/employee-management')
   const showingPlanManagement = location.pathname.startsWith('/admin/onboarding-plans')
+  const showingCompanyDocuments = location.pathname.startsWith('/admin/company-documents')
   const [view, setView] = useState<AppView>('employees')
   const [employees, setEmployees] = useState<Employee[]>([])
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<number | null>(null)
@@ -352,8 +354,8 @@ function App() {
   const navItemClass = (active: boolean) => (
     `flex shrink-0 items-center rounded-lg px-3 py-2.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 ${active ? 'bg-[#353943] text-white' : 'text-[#A7ADBB] hover:bg-[#2A2E38] hover:text-white'}`
   )
-  const overviewActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && view !== 'knowledge'
-  const knowledgeActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && view === 'knowledge'
+  const overviewActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && !showingCompanyDocuments && view !== 'knowledge'
+  const knowledgeActive = !showingInvitations && !showingEmployeeManagement && !showingPlanManagement && !showingCompanyDocuments && view === 'knowledge'
 
   return (
     <div className="app-shell flex flex-col overflow-hidden bg-[#17191F] text-[#F1F3F8] lg:flex-row">
@@ -369,6 +371,7 @@ function App() {
           <button type="button" aria-pressed={knowledgeActive} onClick={() => { setView('knowledge'); navigate('/admin') }} className={navItemClass(knowledgeActive)}>Knowledge Assistant</button>
           <button type="button" aria-pressed={showingInvitations} onClick={() => navigate('/admin/invitations')} className={navItemClass(showingInvitations)}>Invitations</button>
           <button type="button" aria-pressed={showingPlanManagement} onClick={() => navigate('/admin/onboarding-plans')} className={navItemClass(showingPlanManagement)}>Onboarding Plans</button>
+          <button type="button" aria-pressed={showingCompanyDocuments} onClick={() => navigate('/admin/company-documents')} className={navItemClass(showingCompanyDocuments)}>Company Documents</button>
         </nav>
         <div className="mt-auto border-t border-[#353943] pt-4">
           <p className="truncate text-sm font-medium text-[#F1F3F8]">{user?.email ?? 'Administrator'}</p>
@@ -393,11 +396,14 @@ function App() {
           <button type="button" aria-pressed={knowledgeActive} onClick={() => { setView('knowledge'); navigate('/admin') }} className={navItemClass(knowledgeActive)}>Assistant</button>
           <button type="button" aria-pressed={showingInvitations} onClick={() => navigate('/admin/invitations')} className={navItemClass(showingInvitations)}>Invitations</button>
           <button type="button" aria-pressed={showingPlanManagement} onClick={() => navigate('/admin/onboarding-plans')} className={navItemClass(showingPlanManagement)}>Onboarding Plans</button>
+          <button type="button" aria-pressed={showingCompanyDocuments} onClick={() => navigate('/admin/company-documents')} className={navItemClass(showingCompanyDocuments)}>Documents</button>
         </nav>
       </header>
 
       <main id="top" className="mx-auto flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden px-4 py-3 sm:px-6 sm:py-4 lg:ml-64">
-        {showingInvitations ? (
+        {showingCompanyDocuments ? (
+          <CompanyDocuments />
+        ) : showingInvitations ? (
           <Invitations />
         ) : showingEmployeeManagement ? (
           <EmployeeManagement />

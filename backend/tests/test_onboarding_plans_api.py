@@ -94,6 +94,7 @@ def test_create_onboarding_plan(client: TestClient) -> None:
     assert response.status_code == 201
     assert response.json()["employee_id"] == employee_id
     assert response.json()["title"] == "First week"
+    assert response.json()["template_id"] is None
     assert response.json()["created_at"]
 
 
@@ -111,6 +112,8 @@ def test_employee_can_have_multiple_plans(client: TestClient) -> None:
 
     assert first_response.status_code == 201
     assert second_response.status_code == 201
+    assert first_response.json()["template_id"] is None
+    assert second_response.json()["template_id"] is None
     assert first_response.json()["id"] != second_response.json()["id"]
 
 

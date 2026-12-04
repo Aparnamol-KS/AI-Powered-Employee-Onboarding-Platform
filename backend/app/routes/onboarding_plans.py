@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.database import get_db
@@ -151,7 +152,23 @@ def generate_onboarding_plan(
             detail="The employee's selected onboarding template is unavailable. Select an active template before generating a plan.",
         )
 
-    plan = OnboardingPlan(employee_id=employee.id, title=template.name)
+    existing_plan = db.scalar(
+        select(OnboardingPlan.id).where(
+            OnboardingPlan.employee_id == employee.id,
+            OnboardingPlan.template_id == template.id,
+        )
+    )
+    if existing_plan is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This onboarding template has already been assigned to the employee.",
+        )
+
+    plan = OnboardingPlan(
+        employee_id=employee.id,
+        template_id=template.id,
+        title=template.name,
+    )
     task_ids: dict[int, int] = {}
 
     try:
@@ -175,6 +192,23 @@ def generate_onboarding_plan(
             task_ids[template_task.id] = task.id
 
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        duplicate = db.scalar(
+            select(OnboardingPlan.id).where(
+                OnboardingPlan.employee_id == employee.id,
+                OnboardingPlan.template_id == template.id,
+            )
+        )
+        if duplicate is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This onboarding template has already been assigned to the employee.",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to create onboarding plan.",
+        ) from exc
     except Exception as exc:
         db.rollback()
         raise HTTPException(

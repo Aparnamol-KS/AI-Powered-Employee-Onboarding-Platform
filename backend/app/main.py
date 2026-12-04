@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
 from backend.app.routes.agent import router as agent_router
+from backend.app.routes.company_documents import router as company_documents_router
 from backend.app.routes.auth import router as auth_router
 from backend.app.routes.employees import router as employees_router
 from backend.app.routes.invitations import router as invitations_router
@@ -15,6 +16,7 @@ from backend.app.routes.tasks import router as tasks_router
 
 app = FastAPI()
 app.include_router(agent_router)
+app.include_router(company_documents_router)
 app.include_router(auth_router)
 app.include_router(employees_router)
 app.include_router(invitations_router)

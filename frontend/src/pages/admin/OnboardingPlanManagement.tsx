@@ -48,6 +48,9 @@ export default function OnboardingPlanManagement() {
   const [success, setSuccess] = useState('')
 
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null
+  const selectedTemplateId = selectedEmployee?.template_id ?? selectedEmployee?.onboarding_template?.id ?? null
+  const templateAlreadyAssigned = selectedTemplateId !== null
+    && plans.some((plan) => plan.template_id === selectedTemplateId)
   const planDetails = selectedPlanId === null ? null : detailsByPlanId[selectedPlanId] ?? null
   const tasks = useMemo(
     () => orderedTasks(planDetails?.tasks ?? []),
@@ -154,6 +157,7 @@ export default function OnboardingPlanManagement() {
           : [...existing, {
               id: generated.id,
               employee_id: generated.employee_id,
+              template_id: generated.template_id,
               title: generated.title,
               created_at: generated.created_at,
             }].sort((left, right) => left.id - right.id)
@@ -203,11 +207,15 @@ export default function OnboardingPlanManagement() {
           <button type="button" onClick={() => navigate('/admin/employee-management')} className="mt-2 font-medium underline underline-offset-2">Choose a template in Employee Management</button>
         </div>}
 
+        {selectedEmployee && templateAlreadyAssigned && <p className="rounded-lg border border-amber-400/20 bg-amber-950/20 p-3 text-sm text-amber-100">
+          This employee already has a plan from the selected template. Choose a different template before generating another plan.
+        </p>}
+
         <div>
-          <button type="button" onClick={() => void handleGenerate()} disabled={!selectedEmployee || !selectedEmployee.onboarding_template || generating || employeesLoading} className="rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" onClick={() => void handleGenerate()} disabled={!selectedEmployee || !selectedEmployee.onboarding_template || templateAlreadyAssigned || generating || employeesLoading} className="rounded-lg bg-indigo-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-400 disabled:cursor-not-allowed disabled:opacity-60">
             {generating ? 'Generating and saving...' : 'Generate onboarding plan'}
           </button>
-          <p className="mt-2 text-xs text-[#858C9A]">Generation creates a new saved plan and its tasks immediately. Every request creates a separate plan.</p>
+          <p className="mt-2 text-xs text-[#858C9A]">Generation saves the plan and tasks immediately. Each employee can receive a given template only once.</p>
         </div>
       </section>
 

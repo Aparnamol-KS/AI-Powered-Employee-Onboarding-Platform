@@ -65,3 +65,4 @@ Desktop.ini
 # Generated local vector-store snapshots
 data/vector_store/
 data/evaluation/runs/
+data/document_uploads/

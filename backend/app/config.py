@@ -45,12 +45,15 @@ def _normalize_origin(value: str) -> str:
 
 def get_auth_settings() -> AuthSettings:
     environment = os.getenv("ONBOARDIQ_ENV", "development").strip().lower()
+    is_production = environment in {"prod", "production"}
     secure_value = os.getenv("SESSION_COOKIE_SECURE")
     secure_cookie = (
         _parse_bool(secure_value)
         if secure_value is not None
         else environment in {"prod", "production"}
     )
+    if is_production and not secure_cookie:
+        raise ValueError("SESSION_COOKIE_SECURE must be true in production.")
 
     configured_origins = os.getenv("TRUSTED_FRONTEND_ORIGINS")
     if configured_origins is None:

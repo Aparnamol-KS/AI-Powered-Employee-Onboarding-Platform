@@ -12,6 +12,7 @@ export type Task = {
 export type OnboardingPlan = {
   id: number
   employee_id: number
+  template_id?: number | null
   title: string
   created_at: string
 }

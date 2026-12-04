@@ -149,6 +149,27 @@ def test_save_and_load_preserve_chunks_and_search_results(tmp_path: Path) -> Non
     ]
 
 
+def test_prepared_snapshot_is_not_active_until_atomic_activation(tmp_path: Path) -> None:
+    store, _ = make_store(tmp_path)
+    original = make_chunk(0)
+    store.build_index([original])
+    store.save()
+    store.load()
+    original_snapshot = store.current_snapshot()
+
+    candidate, _ = make_store(tmp_path)
+    replacement = make_chunk(1)
+    candidate.build_index([replacement])
+    prepared = candidate.prepare_snapshot()
+
+    assert store.current_snapshot() == original_snapshot
+    assert (store.index_dir / prepared / "metadata.json").is_file()
+
+    store.activate_snapshot(prepared)
+    assert store.current_snapshot() == prepared
+    assert store.search("question")[0].chunk == replacement
+
+
 def test_empty_index_build_and_search_return_empty_results(tmp_path: Path) -> None:
     store, embedding_service = make_store(tmp_path)
 
@@ -330,6 +351,8 @@ def test_save_failure_keeps_previous_current_snapshot(
 
     assert isinstance(exc_info.value.__cause__, OSError)
     assert (store.index_dir / "current.json").read_bytes() == original_pointer
+    assert list(store.index_dir.glob("snapshot-*")) == [original_snapshot]
+    assert list(store.index_dir.glob(".current-*.tmp")) == []
     reloaded, _ = make_store(tmp_path)
     reloaded.load()
     assert reloaded.search("question")[0].chunk == make_chunk(0)

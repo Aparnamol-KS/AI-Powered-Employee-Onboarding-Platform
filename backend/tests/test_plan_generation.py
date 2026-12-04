@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -311,12 +312,174 @@ def test_inactive_selected_template_returns_422_without_records(
         assert db.scalar(select(func.count()).select_from(Task)) == 0
 
 
-def test_repeated_generation_creates_separate_plans(client: TestClient) -> None:
+def test_duplicate_generation_for_same_template_returns_conflict(client: TestClient) -> None:
     employee_id = create_employee(client)
 
     first_response = client.post(f"/employees/{employee_id}/plans/generate")
     second_response = client.post(f"/employees/{employee_id}/plans/generate")
 
     assert first_response.status_code == 201
+    assert second_response.status_code == 409
+    assert second_response.json()["detail"] == (
+        "This onboarding template has already been assigned to the employee."
+    )
+
+
+def test_generated_plan_records_template_id(client: TestClient) -> None:
+    employee_id = create_employee(client)
+    selected_template = next(
+        template for template in client.get("/onboarding-templates").json()
+        if template["role"] == "Backend Developer"
+        and template["department"] == "Engineering"
+    )
+
+    response = client.post(f"/employees/{employee_id}/plans/generate")
+
+    assert response.status_code == 201
+    assert response.json()["template_id"] == selected_template["id"]
+
+
+def test_different_templates_can_be_assigned_to_same_employee(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    templates = client.get("/onboarding-templates").json()
+    devops = next(template for template in templates if template["role"] == "DevOps Engineer")
+    first = client.post(f"/employees/{employee_id}/plans/generate")
+    assert first.status_code == 201
+    first_plan_id = first.json()["id"]
+    original_template_id = first.json()["template_id"]
+
+    with test_session_factory() as db:
+        first_plan = db.get(OnboardingPlan, first_plan_id)
+        original_plan_data = (
+            first_plan.employee_id,
+            first_plan.template_id,
+            first_plan.title,
+            first_plan.created_at,
+        )
+        original_tasks = [
+            (
+                task.id,
+                task.title,
+                task.description,
+                task.position,
+                task.status,
+                task.depends_on_task_id,
+                task.completed_at,
+            )
+            for task in sorted(first_plan.tasks, key=lambda task: (task.position, task.id))
+        ]
+
+    updated = client.patch(
+        f"/employees/{employee_id}",
+        json={
+            "template_id": devops["id"],
+            "department": devops["department"],
+            "role": devops["role"],
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["department"] == devops["department"]
+    assert updated.json()["role"] == devops["role"]
+
+    with test_session_factory() as db:
+        first_plan = db.get(OnboardingPlan, first_plan_id)
+        assert (
+            first_plan.employee_id,
+            first_plan.template_id,
+            first_plan.title,
+            first_plan.created_at,
+        ) == original_plan_data
+        assert [
+            (
+                task.id,
+                task.title,
+                task.description,
+                task.position,
+                task.status,
+                task.depends_on_task_id,
+                task.completed_at,
+            )
+            for task in sorted(first_plan.tasks, key=lambda task: (task.position, task.id))
+        ] == original_tasks
+        assert db.scalar(select(func.count()).select_from(OnboardingPlan)) == 1
+
+    second = client.post(f"/employees/{employee_id}/plans/generate")
+    assert second.status_code == 201
+    assert second.json()["template_id"] == devops["id"]
+    assert client.post(f"/employees/{employee_id}/plans/generate").status_code == 409
+
+    restored = client.patch(
+        f"/employees/{employee_id}",
+        json={
+            "template_id": original_template_id,
+            "department": "Engineering",
+            "role": "Backend Developer",
+        },
+    )
+    assert restored.status_code == 200
+    assert client.post(f"/employees/{employee_id}/plans/generate").status_code == 409
+
+    with test_session_factory() as db:
+        assert db.scalar(select(func.count()).select_from(OnboardingPlan)) == 2
+
+
+def test_different_employees_can_receive_same_template(client: TestClient) -> None:
+    first_id = create_employee(client)
+    first_template = client.get("/employees").json()[0]["template_id"]
+    second_response = client.post(
+        "/employees",
+        json={
+            "name": "Another Employee",
+            "email": "another@example.com",
+            "department": "Engineering",
+            "role": "Backend Developer",
+            "template_id": first_template,
+        },
+    )
     assert second_response.status_code == 201
-    assert first_response.json()["id"] != second_response.json()["id"]
+
+    first_plan = client.post(f"/employees/{first_id}/plans/generate")
+    second_plan = client.post(
+        f"/employees/{second_response.json()['id']}/plans/generate"
+    )
+
+    assert first_plan.status_code == 201
+    assert second_plan.status_code == 201
+
+
+def test_completed_plan_still_prevents_duplicate_assignment(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    generated = client.post(f"/employees/{employee_id}/plans/generate")
+    assert generated.status_code == 201
+    with test_session_factory.begin() as db:
+        plan = db.get(OnboardingPlan, generated.json()["id"])
+        for task in plan.tasks:
+            task.status = "completed"
+
+    assert client.post(f"/employees/{employee_id}/plans/generate").status_code == 409
+
+
+def test_database_unique_constraint_is_final_duplicate_guard(
+    test_session_factory,
+) -> None:
+    with test_session_factory() as db:
+        employee = Employee(
+            name="Constraint Employee",
+            email="constraint@example.com",
+            department="Engineering",
+            role="Backend Developer",
+        )
+        db.add(employee)
+        db.flush()
+        template = db.scalar(select(OnboardingTemplate).where(OnboardingTemplate.code == "backend-developer"))
+        db.add(OnboardingPlan(employee_id=employee.id, template_id=template.id, title="First"))
+        db.commit()
+        db.add(OnboardingPlan(employee_id=employee.id, template_id=template.id, title="Concurrent duplicate"))
+        with pytest.raises(IntegrityError):
+            db.commit()

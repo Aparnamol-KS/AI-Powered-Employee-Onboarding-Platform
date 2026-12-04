@@ -12,6 +12,7 @@ class OnboardingPlanResponse(BaseModel):
 
     id: int
     employee_id: int
+    template_id: int | None = None
     title: str
     created_at: datetime
 

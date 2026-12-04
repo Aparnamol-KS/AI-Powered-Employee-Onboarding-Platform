@@ -486,3 +486,34 @@ def test_activation_failure_rolls_back_user_and_invitation_changes(
         assert verification_db.scalar(
             select(User.id).where(User.email == "invitee@example.test")
         ) is None
+
+
+def test_activation_failure_does_not_log_password_or_token(
+    invitation_context: tuple[TestClient, sessionmaker[Session]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client, _ = invitation_context
+    raw_token = "private-invitation-token"
+    password = "private-password-value"
+    password_hash = "private-password-hash-value"
+
+    def fail_activation(db, token: str, submitted_password: str) -> None:
+        raise RuntimeError(
+            f"diagnostic data: {token} {submitted_password} {password_hash}"
+        )
+
+    monkeypatch.setattr(
+        "backend.app.routes.invitations.activate_invitation",
+        fail_activation,
+    )
+    response = client.post(
+        "/invitations/activate",
+        headers={"Origin": TRUSTED_ORIGIN},
+        json={"token": raw_token, "password": password},
+    )
+
+    assert response.status_code == 500
+    assert raw_token not in caplog.text
+    assert password not in caplog.text
+    assert password_hash not in caplog.text

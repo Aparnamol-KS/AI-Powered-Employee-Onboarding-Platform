@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -40,6 +41,9 @@ class VectorStore:
         self.embedding_service = embedding_service or EmbeddingService()
         self._index: Any | None = None
         self._chunks: list[DocumentChunk] = []
+        self._loaded_snapshot_name: str | None = None
+        self._loaded_from_disk = False
+        self._state_lock = threading.RLock()
 
     def build_index(self, chunks: list[DocumentChunk]) -> None:
         if chunks:
@@ -58,15 +62,33 @@ class VectorStore:
         except Exception as exc:
             raise VectorStoreError("Could not build the FAISS index.") from exc
 
-        self._index = index
-        self._chunks = list(chunks)
+        with self._state_lock:
+            self._index = index
+            self._chunks = list(chunks)
+            self._loaded_from_disk = False
 
     def save(self) -> None:
+        snapshot_name: str | None = None
+        try:
+            snapshot_name = self.prepare_snapshot()
+            self.activate_snapshot(snapshot_name)
+        except VectorStoreError as exc:
+            if snapshot_name is not None:
+                # This snapshot was created by this save call and was never
+                # activated. The existing current pointer remains untouched.
+                shutil.rmtree(self.index_dir / snapshot_name, ignore_errors=True)
+
+            cause = exc.__cause__ or exc
+            raise VectorStoreError(
+                f"Could not save vector index under {self.index_dir}: {cause}"
+            ) from cause
+
+    def prepare_snapshot(self) -> str:
+        """Write a complete immutable snapshot without changing the active index."""
         if self._index is None:
             raise VectorStoreError("Build or load an index before saving it.")
 
         temporary_directory: Path | None = None
-        temporary_pointer: Path | None = None
         try:
             self.index_dir.mkdir(parents=True, exist_ok=True)
             snapshot_id = uuid.uuid4().hex
@@ -92,13 +114,7 @@ class VectorStore:
             os.replace(temporary_directory, snapshot_path)
             temporary_directory = None
 
-            temporary_pointer = self.index_dir / f".current-{snapshot_id}.tmp"
-            with temporary_pointer.open("w", encoding="utf-8") as pointer_file:
-                json.dump({"snapshot": snapshot_name}, pointer_file)
-                pointer_file.flush()
-                os.fsync(pointer_file.fileno())
-            os.replace(temporary_pointer, self.index_dir / "current.json")
-            temporary_pointer = None
+            return snapshot_name
         except Exception as exc:
             raise VectorStoreError(
                 f"Could not save vector index under {self.index_dir}: {exc}"
@@ -106,6 +122,51 @@ class VectorStore:
         finally:
             if temporary_directory is not None:
                 shutil.rmtree(temporary_directory, ignore_errors=True)
+
+    def current_snapshot(self) -> str | None:
+        pointer_path = self.index_dir / "current.json"
+        if not pointer_path.exists():
+            return None
+        try:
+            with pointer_path.open(encoding="utf-8") as pointer_file:
+                pointer = json.load(pointer_file)
+            snapshot_name = pointer.get("snapshot") if isinstance(pointer, dict) else None
+            if (
+                not isinstance(snapshot_name, str)
+                or Path(snapshot_name).name != snapshot_name
+                or not snapshot_name.startswith("snapshot-")
+            ):
+                raise ValueError("current.json contains an invalid snapshot name.")
+            return snapshot_name
+        except Exception as exc:
+            raise VectorStoreError("Could not read the active vector snapshot.") from exc
+
+    def activate_snapshot(self, snapshot_name: str | None) -> None:
+        """Atomically activate a prepared snapshot, or restore a previous one."""
+        pointer_path = self.index_dir / "current.json"
+        temporary_pointer: Path | None = None
+        try:
+            self.index_dir.mkdir(parents=True, exist_ok=True)
+            if snapshot_name is None:
+                pointer_path.unlink(missing_ok=True)
+                return
+            if (
+                Path(snapshot_name).name != snapshot_name
+                or not snapshot_name.startswith("snapshot-")
+                or not (self.index_dir / snapshot_name).is_dir()
+            ):
+                raise ValueError("The requested vector snapshot is unavailable.")
+
+            temporary_pointer = self.index_dir / f".current-{uuid.uuid4().hex}.tmp"
+            with temporary_pointer.open("w", encoding="utf-8") as pointer_file:
+                json.dump({"snapshot": snapshot_name}, pointer_file)
+                pointer_file.flush()
+                os.fsync(pointer_file.fileno())
+            os.replace(temporary_pointer, pointer_path)
+            temporary_pointer = None
+        except Exception as exc:
+            raise VectorStoreError("Could not activate the vector snapshot.") from exc
+        finally:
             if temporary_pointer is not None:
                 temporary_pointer.unlink(missing_ok=True)
 
@@ -144,15 +205,27 @@ class VectorStore:
                 f"Could not load a valid vector index from {self.index_dir}: {exc}"
             ) from exc
 
-        self._index = index
-        self._chunks = chunks
+        with self._state_lock:
+            self._index = index
+            self._chunks = chunks
+            self._loaded_snapshot_name = snapshot_name
+            self._loaded_from_disk = True
 
     def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
         if top_k <= 0:
             raise ValueError("top_k must be positive.")
-        if self._index is None:
+        with self._state_lock:
+            if self._index is None:
+                raise VectorStoreError("Build or load an index before searching it.")
+            if self._loaded_from_disk:
+                active_snapshot = self.current_snapshot()
+                if active_snapshot != self._loaded_snapshot_name and active_snapshot is not None:
+                    self.load()
+            index = self._index
+            chunks = self._chunks
+        if index is None:
             raise VectorStoreError("Build or load an index before searching it.")
-        if self._index.ntotal == 0:
+        if index.ntotal == 0:
             return []
 
         try:
@@ -162,16 +235,16 @@ class VectorStore:
         self._validate_embeddings(query_embedding, 1, "query")
 
         try:
-            scores, indexes = self._index.search(query_embedding, top_k)
+            scores, indexes = index.search(query_embedding, top_k)
         except Exception as exc:
             raise VectorStoreError("FAISS search failed.") from exc
 
         results = []
         for score, chunk_index in zip(scores[0], indexes[0]):
-            if chunk_index < 0 or chunk_index >= len(self._chunks):
+            if chunk_index < 0 or chunk_index >= len(chunks):
                 continue
             results.append(
-                SearchResult(chunk=self._chunks[int(chunk_index)], score=float(score))
+                SearchResult(chunk=chunks[int(chunk_index)], score=float(score))
             )
         return results
 

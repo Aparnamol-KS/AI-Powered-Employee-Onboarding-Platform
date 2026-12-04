@@ -127,7 +127,9 @@ def activate_invitation_route(
             detail="This invitation is invalid or no longer available.",
         ) from exc
     except Exception as exc:
-        logger.exception("Invitation account activation failed.")
+        # SQLAlchemy exception strings can include bound values; never log an
+        # activation traceback that could contain a password hash or token hash.
+        logger.error("Invitation account activation failed.")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Account activation failed.",
