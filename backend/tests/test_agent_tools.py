@@ -120,6 +120,8 @@ def test_task_tools_are_employee_scoped(
     with session_factory() as db:
         employee = make_employee(db, "employee@example.test")
         other_employee = make_employee(db, "other@example.test")
+        other_employee.department = "Restricted Department"
+        other_employee.role = "Confidential Role"
         owned_task = make_task(db, employee, "Owned task")
         other_task = make_task(db, other_employee, "Other task")
         db.commit()
@@ -133,6 +135,10 @@ def test_task_tools_are_employee_scoped(
     result = json.loads(tools["get_my_tasks"].invoke({}))
     result_task_ids = [task["task_id"] for plan in result["plans"] for task in plan["tasks"]]
 
+    assert result["employee_context"] == {
+        "role": "Backend Developer",
+        "department": "Engineering",
+    }
     assert result_task_ids == [owned_task_id]
     assert other_task_id not in result_task_ids
     returned_task = result["plans"][0]["tasks"][0]
@@ -241,6 +247,25 @@ def test_task_tools_keep_sequence_scoped_to_each_plan_and_sort_by_position(
     ]
     assert inserted_first_id > 1
     assert result["plans"][1]["tasks"][0]["task_id"] == second_plan_task_id
+
+
+def test_employee_context_is_returned_even_without_assigned_tasks(
+    agent_database: tuple[sessionmaker[Session], dict[str, int]],
+) -> None:
+    session_factory, _ = agent_database
+    with session_factory() as db:
+        employee = make_employee(db, "employee@example.test")
+        employee_id = employee.id
+        db.commit()
+
+    result = json.loads(get_tools(session_factory, employee_id)["get_my_tasks"].invoke({}))
+
+    assert result["employee_context"] == {
+        "role": "Backend Developer",
+        "department": "Engineering",
+    }
+    assert result["plans"] == []
+    assert result["message"] == "No onboarding tasks are currently assigned."
 
 
 def test_prerequisite_details_follow_reference_not_adjacent_task_ids(

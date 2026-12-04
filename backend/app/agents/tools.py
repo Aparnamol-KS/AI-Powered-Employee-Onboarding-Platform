@@ -7,7 +7,7 @@ import json
 from langchain_core.tools import BaseTool, tool
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.app.models import Task
+from backend.app.models import Employee, Task
 from backend.app.services.answer_generation import AnswerGenerationService
 from backend.app.services.task_service import (
     PrerequisiteNotCompletedError,
@@ -56,8 +56,9 @@ def create_employee_tools(
 
     @tool
     def get_my_tasks() -> str:
-        """Return this employee's tasks grouped by plan and ordered within each plan."""
+        """Return this employee's role, department, and tasks grouped by plan."""
         with session_factory() as db:
+            employee = db.get(Employee, employee_id)
             tasks = list_employee_tasks(db, employee_id)
             plans_by_id: dict[int, dict[str, object]] = {}
             plans: list[dict[str, object]] = []
@@ -74,7 +75,18 @@ def create_employee_tools(
                 plan_tasks = plans_by_id[task.plan_id]["tasks"]
                 assert isinstance(plan_tasks, list)
                 plan_tasks.append(_task_details(task))
-            result: dict[str, object] = {"plans": plans}
+            employee_context = (
+                {
+                    "role": employee.role,
+                    "department": employee.department,
+                }
+                if employee is not None
+                else None
+            )
+            result: dict[str, object] = {
+                "employee_context": employee_context,
+                "plans": plans,
+            }
             if not plans:
                 result["message"] = "No onboarding tasks are currently assigned."
             return json.dumps(result, ensure_ascii=False)

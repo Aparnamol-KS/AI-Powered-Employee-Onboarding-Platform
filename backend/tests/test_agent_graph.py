@@ -128,3 +128,26 @@ def test_system_prompt_hides_internal_ids_and_requires_real_prerequisite_facts()
     assert "never infer one from nearby tasks, IDs, or ordering" in EMPLOYEE_AGENT_SYSTEM_PROMPT
     assert "prerequisite title, description, and current status" in EMPLOYEE_AGENT_SYSTEM_PROMPT
     assert "Never mention tool names" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+def test_system_prompt_fetches_current_task_information_for_progress_questions() -> None:
+    assert "call get_my_tasks and base statements on its current result" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "completed or pending tasks, or progress" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+def test_system_prompt_uses_next_task_for_next_step_requests() -> None:
+    assert "call get_next_task for the current recommendation" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "For questions about why a particular task cannot start" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "call get_my_tasks and use that task's explicit prerequisite details" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+def test_system_prompt_combines_task_details_with_document_guidance() -> None:
+    assert "search_knowledge for instructions related to its title and description" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "Combine those task facts with only relevant company-document guidance" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "identify document sources from the search result" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+def test_system_prompt_preserves_multiple_plan_behavior() -> None:
+    assert "may have multiple onboarding plans" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "do not assume one plan is active" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "existing across-plan recommendation" in EMPLOYEE_AGENT_SYSTEM_PROMPT
