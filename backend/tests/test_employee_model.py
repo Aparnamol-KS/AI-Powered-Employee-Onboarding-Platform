@@ -1,6 +1,6 @@
 from datetime import timezone
 
-from sqlalchemy import Boolean, DateTime, Integer, String
+from sqlalchemy import Boolean, Date, DateTime, Integer, JSON, String, Text
 
 from backend.app.database import Base
 from backend.app.models import Employee
@@ -25,6 +25,19 @@ def test_employee_columns_and_constraints() -> None:
         assert isinstance(columns[field].type, String)
 
     assert columns["email"].unique is True
+    assert columns["experience_level"].nullable is True
+    assert columns["previous_experience"].nullable is True
+    assert columns["technical_skills"].nullable is True
+    assert columns["technology_stack"].nullable is True
+    assert columns["joining_date"].nullable is True
+    assert isinstance(columns["experience_level"].type, String)
+    assert isinstance(columns["previous_experience"].type, Text)
+    assert isinstance(columns["technical_skills"].type, JSON)
+    assert isinstance(columns["technology_stack"].type, JSON)
+    assert isinstance(columns["joining_date"].type, Date)
+    assert "ck_employees_experience_level_allowed" in {
+        constraint.name for constraint in Employee.__table__.constraints
+    }
     assert isinstance(columns["is_active"].type, Boolean)
     assert columns["is_active"].default.arg is True
 

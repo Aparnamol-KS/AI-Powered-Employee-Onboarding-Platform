@@ -11,7 +11,7 @@ import pytest
 from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import Employee, Invitation, ManagerAssignment, OnboardingTemplate, User
+from backend.app.models import Employee, Invitation, ManagerAssignment, OnboardingPlan, OnboardingTemplate, Task, User
 from backend.app.services.onboarding_template_service import seed_onboarding_templates
 
 
@@ -68,6 +68,7 @@ def create_employee(
     *,
     name: str = "Sam Employee",
     email: str = "sam@example.com",
+    experience_level: str = "Fresher",
 ) -> int:
     response = client.post(
         "/employees",
@@ -76,6 +77,7 @@ def create_employee(
             "email": email,
             "department": "Engineering",
             "role": "Backend Developer",
+            "experience_level": experience_level,
         },
     )
     assert response.status_code == 201
@@ -102,6 +104,7 @@ def test_create_employee(client: TestClient, test_session_factory) -> None:
             "email": "sam@example.com",
             "department": "Engineering",
             "role": "Backend Developer",
+            "experience_level": "1-3 years",
         },
     )
 
@@ -112,12 +115,152 @@ def test_create_employee(client: TestClient, test_session_factory) -> None:
     assert employee["email"] == "sam@example.com"
     assert employee["department"] == "Engineering"
     assert employee["role"] == "Backend Developer"
+    assert employee["experience_level"] == "1-3 years"
     assert employee["is_active"] is True
     assert employee["created_at"]
     assert "account_status" not in employee
 
     with test_session_factory() as db:
         assert db.query(User).count() == 0
+
+
+def test_create_employee_with_profile_fields(client: TestClient) -> None:
+    response = client.post(
+        "/employees",
+        json={
+            "name": "Morgan Profile",
+            "email": "morgan@example.com",
+            "department": "Engineering",
+            "role": "Backend Developer",
+            "experience_level": "3-5 years",
+            "previous_experience": "  Backend API development  ",
+            "technical_skills": [" Python ", "python", " SQL "],
+            "technology_stack": ["FastAPI", " PostgreSQL "],
+            "joining_date": "2027-01-15",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["experience_level"] == "3-5 years"
+    assert response.json()["previous_experience"] == "Backend API development"
+    assert response.json()["technical_skills"] == ["Python", "SQL"]
+    assert response.json()["technology_stack"] == ["FastAPI", "PostgreSQL"]
+    assert response.json()["joining_date"] == "2027-01-15"
+
+
+def test_create_employee_allows_optional_profile_fields_to_be_omitted(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/employees",
+        json={
+            "name": "Optional Profile",
+            "email": "optional@example.com",
+            "department": "Engineering",
+            "role": "Backend Developer",
+            "experience_level": "Fresher",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["experience_level"] == "Fresher"
+    assert "previous_experience" not in response.json()
+    assert "technical_skills" not in response.json()
+    assert "technology_stack" not in response.json()
+    assert "joining_date" not in response.json()
+
+
+def test_create_employee_requires_valid_experience_level(client: TestClient) -> None:
+    payload = {
+        "name": "Experience Required",
+        "email": "experience@example.com",
+        "department": "Engineering",
+        "role": "Backend Developer",
+    }
+    missing_level = client.post("/employees", json=payload)
+    invalid_level = client.post(
+        "/employees",
+        json={**payload, "email": "invalid-level@example.com", "experience_level": "Expert"},
+    )
+
+    assert missing_level.status_code == 422
+    assert invalid_level.status_code == 422
+
+
+def test_employee_profile_update_preserves_onboarding_records(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client)
+    with test_session_factory() as db:
+        plan = OnboardingPlan(employee_id=employee_id, title="Existing plan")
+        db.add(plan)
+        db.flush()
+        task = Task(plan_id=plan.id, title="Existing task", position=1)
+        db.add(task)
+        db.commit()
+        plan_id = plan.id
+        task_id = task.id
+
+    response = patch_employee(
+        client,
+        employee_id,
+        {
+            "experience_level": "1-3 years",
+            "previous_experience": "Support engineering",
+            "technical_skills": ["Python", "SQL"],
+            "technology_stack": ["FastAPI", "PostgreSQL"],
+            "joining_date": "2027-02-01",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["experience_level"] == "1-3 years"
+    assert response.json()["technical_skills"] == ["Python", "SQL"]
+    assert response.json()["technology_stack"] == ["FastAPI", "PostgreSQL"]
+    assert response.json()["joining_date"] == "2027-02-01"
+    listed = client.get("/employees").json()
+    assert listed[0]["id"] == employee_id
+    assert listed[0]["previous_experience"] == "Support engineering"
+
+    with test_session_factory() as db:
+        assert db.get(OnboardingPlan, plan_id).title == "Existing plan"
+        assert db.get(Task, task_id).title == "Existing task"
+
+
+def test_legacy_employee_with_null_experience_remains_editable(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    with test_session_factory() as db:
+        employee = Employee(
+            name="Legacy Employee",
+            email="legacy@example.com",
+            department="Engineering",
+            role="Backend Developer",
+        )
+        db.add(employee)
+        db.commit()
+        employee_id = employee.id
+
+    response = patch_employee(client, employee_id, {"name": "Updated Legacy Employee"})
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Updated Legacy Employee"
+    with test_session_factory() as db:
+        employee = db.get(Employee, employee_id)
+        assert employee.name == "Updated Legacy Employee"
+        assert employee.experience_level is None
+
+
+def test_employee_experience_level_cannot_be_cleared_after_it_is_set(
+    client: TestClient,
+) -> None:
+    employee_id = create_employee(client, experience_level="1-3 years")
+
+    response = patch_employee(client, employee_id, {"experience_level": None})
+
+    assert response.status_code == 422
 
 
 def test_create_employee_with_active_matching_template(client: TestClient) -> None:
@@ -131,6 +274,7 @@ def test_create_employee_with_active_matching_template(client: TestClient) -> No
             "email": "taylor@example.com",
             "department": template["department"],
             "role": template["role"],
+            "experience_level": "Fresher",
             "template_id": template["id"],
         },
     )
@@ -156,6 +300,7 @@ def test_create_employee_rejects_inactive_template(
             "email": "taylor@example.com",
             "department": template["department"],
             "role": template["role"],
+            "experience_level": "Fresher",
             "template_id": template["id"],
         },
     )
@@ -176,6 +321,7 @@ def test_create_employee_rejects_mismatched_template(client: TestClient) -> None
             "email": "taylor@example.com",
             "department": "AI & Data",
             "role": "Data Analyst",
+            "experience_level": "Fresher",
             "template_id": backend_template["id"],
         },
     )
@@ -241,6 +387,7 @@ def test_list_employees(client: TestClient) -> None:
             "email": "sam@example.com",
             "department": "Engineering",
             "role": "Backend Developer",
+            "experience_level": "Fresher",
         },
     )
     client.post(
@@ -250,6 +397,7 @@ def test_list_employees(client: TestClient) -> None:
             "email": "taylor@example.com",
             "department": "People",
             "role": "HR Specialist",
+            "experience_level": "Fresher",
         },
     )
 
@@ -277,6 +425,7 @@ def test_create_employee_rejects_invalid_request(client: TestClient) -> None:
             "name": "Sam Employee",
             "email": "sam@example.com",
             "department": "Engineering",
+            "experience_level": "Fresher",
         },
     )
 
@@ -291,6 +440,7 @@ def test_create_employee_rejects_duplicate_email_and_rolls_back(
         "email": "sam@example.com",
         "department": "Engineering",
         "role": "Backend Developer",
+        "experience_level": "Fresher",
     }
     first_response = client.post("/employees", json=payload)
     duplicate_response = client.post("/employees", json=payload)
@@ -331,6 +481,7 @@ def test_non_admin_cannot_create_employees(client: TestClient, role: str) -> Non
             "email": "new@example.com",
             "department": "Engineering",
             "role": "Developer",
+            "experience_level": "Fresher",
         },
     )
 
@@ -417,6 +568,7 @@ def test_employee_endpoints_require_authentication(client: TestClient) -> None:
             "email": "new@example.com",
             "department": "Engineering",
             "role": "Developer",
+            "experience_level": "Fresher",
         },
     )
     list_response = client.get("/employees")
@@ -508,7 +660,7 @@ def test_admin_employee_list_reports_explicit_account_statuses(
     assert invitation_eligibility[matching_only_id] is False
     assert set(response.json()[0]) == {
         "id", "name", "email", "department", "role", "is_active",
-        "created_at", "account_status", "invitation_eligible",
+        "experience_level", "created_at", "account_status", "invitation_eligible",
     }
 
 

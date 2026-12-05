@@ -21,6 +21,34 @@ export type OnboardingPlanDetail = OnboardingPlan & {
   tasks: Task[]
 }
 
+export type AIGeneratedPlanTaskDraft = {
+  key: string
+  title: string
+  description: string
+  position: number
+  depends_on: string | null
+}
+
+export type AIGeneratedPlanSource = {
+  source_id: string
+  document_name: string
+  page_number: number | null
+  chunk_index: number
+  score: number
+}
+
+export type AIGeneratedPlanDraft = {
+  title: string
+  tasks: AIGeneratedPlanTaskDraft[]
+  sources: AIGeneratedPlanSource[]
+}
+
+export type ApproveAIGeneratedPlanDraftRequest = {
+  approval_id: string
+  title: string
+  tasks: AIGeneratedPlanTaskDraft[]
+}
+
 export type NextTaskResponse = {
   task: Task | null
 }

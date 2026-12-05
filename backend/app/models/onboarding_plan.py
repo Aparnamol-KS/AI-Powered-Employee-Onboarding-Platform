@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
+from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.database import Base
@@ -21,6 +22,10 @@ class OnboardingPlan(Base):
             "template_id",
             name="uq_onboarding_plans_employee_template",
         ),
+        UniqueConstraint(
+            "approval_id",
+            name="uq_onboarding_plans_approval_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -37,6 +42,8 @@ class OnboardingPlan(Base):
         nullable=True,
         index=True,
     )
+    approval_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    approval_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

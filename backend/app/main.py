@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
+from backend.app.routes.ai_plan_drafts import router as ai_plan_drafts_router
 from backend.app.routes.agent import router as agent_router
 from backend.app.routes.company_documents import router as company_documents_router
 from backend.app.routes.auth import router as auth_router
@@ -15,6 +16,7 @@ from backend.app.routes.onboarding_templates import router as onboarding_templat
 from backend.app.routes.tasks import router as tasks_router
 
 app = FastAPI()
+app.include_router(ai_plan_drafts_router)
 app.include_router(agent_router)
 app.include_router(company_documents_router)
 app.include_router(auth_router)

@@ -81,6 +81,7 @@ def create_employee(
         "email": "sam@example.com",
         "department": department,
         "role": role,
+        "experience_level": "Fresher",
     }
     if assign_template:
         templates = client.get("/onboarding-templates").json()
@@ -436,6 +437,7 @@ def test_different_employees_can_receive_same_template(client: TestClient) -> No
             "email": "another@example.com",
             "department": "Engineering",
             "role": "Backend Developer",
+            "experience_level": "Fresher",
             "template_id": first_template,
         },
     )

@@ -69,6 +69,7 @@ def create_employee(
             "email": email,
             "department": "Engineering",
             "role": "Backend Developer",
+            "experience_level": "Fresher",
         },
     )
     assert response.status_code == 201

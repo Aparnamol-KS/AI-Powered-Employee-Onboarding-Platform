@@ -226,6 +226,16 @@ def update_employee(
         )
 
     changes = employee_data.model_dump(exclude_unset=True)
+    if (
+        "experience_level" in changes
+        and changes["experience_level"] is None
+        and employee.experience_level is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Experience level cannot be cleared once set.",
+        )
+
     selected_template: OnboardingTemplate | None = None
     department = changes.get("department", employee.department)
     role = changes.get("role", employee.role)

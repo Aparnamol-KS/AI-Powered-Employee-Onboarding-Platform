@@ -74,6 +74,7 @@ def create_plan(client: TestClient) -> int:
                 "email": "sam@example.com",
                 "department": "Engineering",
                 "role": "Backend Developer",
+                "experience_level": "Fresher",
             },
         )
         assert employee_response.status_code == 201
@@ -155,6 +156,7 @@ def create_second_employee_and_plan(client: TestClient) -> tuple[int, int]:
                 "email": "taylor@example.com",
                 "department": "Operations",
                 "role": "Coordinator",
+                "experience_level": "Fresher",
             },
         )
         assert employee_response.status_code == 201

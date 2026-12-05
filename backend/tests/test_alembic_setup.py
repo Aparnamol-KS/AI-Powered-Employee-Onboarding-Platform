@@ -26,6 +26,8 @@ def test_migration_chain_includes_document_and_plan_assignment_changes() -> None
     templates = script_directory.get_revision("0003_onboarding_templates")
     plan_assignments = script_directory.get_revision("0004_plan_template_assignments")
     company_documents = script_directory.get_revision("0005_company_documents")
+    employee_profiles = script_directory.get_revision("0006_employee_profile_fields")
+    plan_approval = script_directory.get_revision("0007_plan_approval_idempotency")
 
     assert baseline is not None
     assert baseline.down_revision is None
@@ -37,7 +39,11 @@ def test_migration_chain_includes_document_and_plan_assignment_changes() -> None
     assert plan_assignments.down_revision == "0003_onboarding_templates"
     assert company_documents is not None
     assert company_documents.down_revision == "0004_plan_template_assignments"
-    assert script_directory.get_heads() == ["0005_company_documents"]
+    assert employee_profiles is not None
+    assert employee_profiles.down_revision == "0005_company_documents"
+    assert plan_approval is not None
+    assert plan_approval.down_revision == "0006_employee_profile_fields"
+    assert script_directory.get_heads() == ["0007_plan_approval_idempotency"]
 
 
 def test_all_existing_models_are_registered_in_metadata() -> None:

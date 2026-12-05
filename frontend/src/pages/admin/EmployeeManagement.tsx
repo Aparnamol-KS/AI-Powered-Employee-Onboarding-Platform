@@ -8,15 +8,28 @@ import type {
   Employee,
   EmployeeAccountStatus,
   EmployeeCreateRequest,
+  ExperienceLevel,
 } from '../../types/employee'
+import { EXPERIENCE_LEVELS } from '../../types/employee'
 import type { Invitation } from '../../types/invitation'
 import type { OnboardingTemplate } from '../../types/onboardingTemplate'
 
-const emptyForm: EmployeeCreateRequest = {
+type EmployeeFormValues = Omit<EmployeeCreateRequest, 'experience_level'> & {
+  experience_level: ExperienceLevel | ''
+}
+
+type EmployeeListField = 'technical_skills' | 'technology_stack'
+
+const emptyForm: EmployeeFormValues = {
   name: '',
   email: '',
   department: '',
   role: '',
+  experience_level: '',
+  previous_experience: '',
+  technical_skills: [],
+  technology_stack: [],
+  joining_date: '',
   template_id: null,
 }
 
@@ -49,14 +62,21 @@ function normalizeTemplateField(value: string): string {
   return value.trim().toLowerCase()
 }
 
+function normalizeEntries(entries: string[] | null | undefined): string[] | null {
+  const normalized = (entries ?? [])
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  return normalized.length > 0 ? normalized : null
+}
+
 export default function EmployeeManagement() {
   const navigate = useNavigate()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([])
   const [templates, setTemplates] = useState<OnboardingTemplate[]>([])
-  const [form, setForm] = useState<EmployeeCreateRequest>(emptyForm)
+  const [form, setForm] = useState<EmployeeFormValues>(emptyForm)
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null)
-  const [editForm, setEditForm] = useState<EmployeeCreateRequest>(emptyForm)
+  const [editForm, setEditForm] = useState<EmployeeFormValues>(emptyForm)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -91,11 +111,17 @@ export default function EmployeeManagement() {
     setError('')
     setSuccess('')
     try {
+      if (!form.experience_level) return
       await createEmployee({
         name: form.name.trim(),
         email: form.email.trim(),
         department: form.department.trim(),
         role: form.role.trim(),
+        experience_level: form.experience_level,
+        previous_experience: form.previous_experience?.trim() || null,
+        technical_skills: normalizeEntries(form.technical_skills),
+        technology_stack: normalizeEntries(form.technology_stack),
+        joining_date: form.joining_date || null,
         template_id: form.template_id ?? null,
       })
       setForm(emptyForm)
@@ -115,6 +141,11 @@ export default function EmployeeManagement() {
       email: employee.email,
       department: employee.department,
       role: employee.role,
+      experience_level: employee.experience_level ?? '',
+      previous_experience: employee.previous_experience ?? '',
+      technical_skills: employee.technical_skills ?? [],
+      technology_stack: employee.technology_stack ?? [],
+      joining_date: employee.joining_date ?? '',
       template_id: templates.some((template) => (
         template.id === employee.template_id
         && normalizeTemplateField(template.department) === normalizeTemplateField(employee.department)
@@ -137,6 +168,11 @@ export default function EmployeeManagement() {
         email: editForm.email.trim(),
         department: editForm.department.trim(),
         role: editForm.role.trim(),
+        experience_level: editForm.experience_level || null,
+        previous_experience: editForm.previous_experience?.trim() || null,
+        technical_skills: normalizeEntries(editForm.technical_skills),
+        technology_stack: normalizeEntries(editForm.technology_stack),
+        joining_date: editForm.joining_date || null,
         template_id: editForm.template_id ?? null,
       })
       setEditingEmployee(null)
@@ -167,8 +203,8 @@ export default function EmployeeManagement() {
   }
 
   function updateEmployeeForm(
-    values: EmployeeCreateRequest,
-    setValues: (value: EmployeeCreateRequest) => void,
+    values: EmployeeFormValues,
+    setValues: (value: EmployeeFormValues) => void,
     field: 'department' | 'role',
     value: string,
   ) {
@@ -185,9 +221,41 @@ export default function EmployeeManagement() {
     })
   }
 
+  function updateListEntry(
+    values: EmployeeFormValues,
+    setValues: (value: EmployeeFormValues) => void,
+    field: EmployeeListField,
+    index: number,
+    value: string,
+  ) {
+    const entries = [...(values[field] ?? [])]
+    entries[index] = value
+    setValues({ ...values, [field]: entries })
+  }
+
+  function addListEntry(
+    values: EmployeeFormValues,
+    setValues: (value: EmployeeFormValues) => void,
+    field: EmployeeListField,
+  ) {
+    setValues({ ...values, [field]: [...(values[field] ?? []), ''] })
+  }
+
+  function removeListEntry(
+    values: EmployeeFormValues,
+    setValues: (value: EmployeeFormValues) => void,
+    field: EmployeeListField,
+    index: number,
+  ) {
+    setValues({
+      ...values,
+      [field]: (values[field] ?? []).filter((_, entryIndex) => entryIndex !== index),
+    })
+  }
+
   function renderEmployeeForm(
-    values: EmployeeCreateRequest,
-    setValues: (value: EmployeeCreateRequest) => void,
+    values: EmployeeFormValues,
+    setValues: (value: EmployeeFormValues) => void,
     formId: string,
     existingEmployee?: Employee,
   ) {
@@ -234,6 +302,78 @@ export default function EmployeeManagement() {
             <option value="">Select a role</option>
             {roles.map((role) => <option key={role} value={role}>{role}</option>)}
           </select>
+        </div>
+        <div>
+          <label htmlFor={`${formId}-experience-level`} className="mb-1.5 block text-sm text-[#A7ADBB]">
+            Experience level{existingEmployee?.experience_level == null && existingEmployee ? ' (Optional for existing profile)' : ''}
+          </label>
+          <select
+            id={`${formId}-experience-level`}
+            required={!existingEmployee || existingEmployee.experience_level != null}
+            value={values.experience_level}
+            onChange={(event) => setValues({ ...values, experience_level: event.target.value as ExperienceLevel | '' })}
+            className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
+          >
+            <option value="">Select experience level</option>
+            {EXPERIENCE_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={`${formId}-joining-date`} className="mb-1.5 block text-sm text-[#A7ADBB]">Joining date (Optional)</label>
+          <input
+            id={`${formId}-joining-date`}
+            type="date"
+            value={values.joining_date ?? ''}
+            onChange={(event) => setValues({ ...values, joining_date: event.target.value })}
+            className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
+          />
+        </div>
+        <div className="sm:col-span-2">
+          <label htmlFor={`${formId}-previous-experience`} className="mb-1.5 block text-sm text-[#A7ADBB]">Previous experience (Optional)</label>
+          <textarea
+            id={`${formId}-previous-experience`}
+            maxLength={4000}
+            rows={3}
+            value={values.previous_experience ?? ''}
+            onChange={(event) => setValues({ ...values, previous_experience: event.target.value })}
+            className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400"
+          />
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm text-[#A7ADBB]">Technical skills (Optional)</label>
+          <div className="space-y-2">
+            {(values.technical_skills ?? []).map((entry, index) => (
+              <div key={`skill-${index}`} className="flex gap-2">
+                <input
+                  aria-label={`Technical skill ${index + 1}`}
+                  maxLength={100}
+                  value={entry}
+                  onChange={(event) => updateListEntry(values, setValues, 'technical_skills', index, event.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2 text-sm text-white outline-none focus:border-indigo-400"
+                />
+                <button type="button" onClick={() => removeListEntry(values, setValues, 'technical_skills', index)} className="rounded-lg px-2 text-sm text-[#A7ADBB] hover:bg-[#353943]">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addListEntry(values, setValues, 'technical_skills')} className="rounded-lg border border-[#454B58] px-3 py-2 text-xs text-[#D4D8E1] hover:border-indigo-400/50">Add skill</button>
+          </div>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-sm text-[#A7ADBB]">Technology stack (Optional)</label>
+          <div className="space-y-2">
+            {(values.technology_stack ?? []).map((entry, index) => (
+              <div key={`technology-${index}`} className="flex gap-2">
+                <input
+                  aria-label={`Technology stack item ${index + 1}`}
+                  maxLength={100}
+                  value={entry}
+                  onChange={(event) => updateListEntry(values, setValues, 'technology_stack', index, event.target.value)}
+                  className="min-w-0 flex-1 rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2 text-sm text-white outline-none focus:border-indigo-400"
+                />
+                <button type="button" onClick={() => removeListEntry(values, setValues, 'technology_stack', index)} className="rounded-lg px-2 text-sm text-[#A7ADBB] hover:bg-[#353943]">Remove</button>
+              </div>
+            ))}
+            <button type="button" onClick={() => addListEntry(values, setValues, 'technology_stack')} className="rounded-lg border border-[#454B58] px-3 py-2 text-xs text-[#D4D8E1] hover:border-indigo-400/50">Add technology</button>
+          </div>
         </div>
         <div className="sm:col-span-2">
           <label htmlFor={`${formId}-template`} className="mb-1.5 block text-sm text-[#A7ADBB]">Onboarding template</label>
