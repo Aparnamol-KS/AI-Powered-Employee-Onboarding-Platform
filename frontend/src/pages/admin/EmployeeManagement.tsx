@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { createEmployee, getEmployees, updateEmployee } from '../../services/employeeApi'
+import { createEmployee, deleteEmployee, getEmployees, updateEmployee } from '../../services/employeeApi'
 import { getPendingInvitations } from '../../services/invitationApi'
 import { getOnboardingTemplates } from '../../services/onboardingTemplateApi'
 import type {
@@ -79,6 +79,7 @@ export default function EmployeeManagement() {
   const [editForm, setEditForm] = useState<EmployeeFormValues>(emptyForm)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [deletingEmployeeId, setDeletingEmployeeId] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
@@ -182,6 +183,35 @@ export default function EmployeeManagement() {
       setError(getErrorMessage(updateError, 'Could not update the employee record.'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleDelete(employee: Employee) {
+    if (deletingEmployeeId !== null) return
+    const confirmed = window.confirm(
+      `Permanently delete ${employee.name} (${employee.email})? This cannot be undone. `
+      + 'The employee account, invitations linked to this employee, onboarding plans, '
+      + 'tasks, and related manager assignments will also be deleted. Shared templates '
+      + 'and company documents will remain.',
+    )
+    if (!confirmed) return
+
+    setDeletingEmployeeId(employee.id)
+    setError('')
+    setSuccess('')
+    try {
+      await deleteEmployee(employee.id)
+      setEmployees((current) => current.filter((item) => item.id !== employee.id))
+      if (editingEmployee?.id === employee.id) {
+        setEditingEmployee(null)
+        setEditForm(emptyForm)
+      }
+      await loadEmployees()
+      setSuccess(`${employee.name} and associated employee-owned data were deleted.`)
+    } catch (deleteError) {
+      setError(getErrorMessage(deleteError, `Could not delete ${employee.name}. Please try again.`))
+    } finally {
+      setDeletingEmployeeId(null)
     }
   }
 
@@ -437,7 +467,15 @@ export default function EmployeeManagement() {
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <span className={`self-center rounded-full px-2.5 py-1 text-xs ${employee.is_active ? 'bg-emerald-400/10 text-emerald-300' : 'bg-[#353943] text-[#A7ADBB]'}`}>{employee.is_active ? 'Active' : 'Inactive'}</span>
-                      <button type="button" onClick={() => startEditing(employee)} className="rounded-lg bg-[#353943] px-3 py-2 text-sm text-white hover:bg-[#414754]">Edit</button>
+                      <button type="button" onClick={() => startEditing(employee)} disabled={deletingEmployeeId !== null} className="rounded-lg bg-[#353943] px-3 py-2 text-sm text-white hover:bg-[#414754] disabled:cursor-not-allowed disabled:opacity-50">Edit</button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(employee)}
+                        disabled={deletingEmployeeId !== null || saving}
+                        className="rounded-lg border border-rose-400/30 px-3 py-2 text-sm text-rose-200 hover:bg-rose-950/30 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {deletingEmployeeId === employee.id ? 'Deleting...' : 'Delete'}
+                      </button>
                       {canInvite ? (
                         <button type="button" onClick={() => inviteEmployee(employee)} className="rounded-lg border border-indigo-400/40 px-3 py-2 text-sm text-indigo-200 hover:bg-indigo-400/10">Invite</button>
                       ) : duplicatePendingInvite ? (

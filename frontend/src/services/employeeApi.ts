@@ -22,3 +22,7 @@ export async function updateEmployee(
   const response = await apiClient.patch<Employee>(`/employees/${employeeId}`, request)
   return response.data
 }
+
+export async function deleteEmployee(employeeId: number): Promise<void> {
+  await apiClient.delete(`/employees/${employeeId}`)
+}

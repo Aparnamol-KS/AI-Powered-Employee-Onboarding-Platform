@@ -1,6 +1,7 @@
+import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -22,7 +23,9 @@ from backend.app.services.onboarding_template_service import (
     get_active_template,
     template_matches_employee,
 )
+from backend.app.services.employee_service import delete_employee as delete_employee_record
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/employees", tags=["employees"])
 
 
@@ -313,3 +316,36 @@ def update_employee(
 
     db.refresh(employee)
     return employee
+
+
+@router.delete(
+    "/{employee_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_trusted_origin)],
+)
+def delete_employee_route(
+    employee_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> Response:
+    del admin
+    employee = db.get(Employee, employee_id)
+    if employee is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Employee not found.",
+        )
+
+    try:
+        delete_employee_record(db, employee)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        # Avoid logging SQL parameters or employee data from database errors.
+        logger.error("Employee deletion failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not delete the employee and associated data.",
+        ) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

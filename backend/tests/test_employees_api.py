@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -11,7 +11,17 @@ import pytest
 from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
-from backend.app.models import Employee, Invitation, ManagerAssignment, OnboardingPlan, OnboardingTemplate, Task, User
+from backend.app.models import (
+    CompanyDocument,
+    Employee,
+    Invitation,
+    ManagerAssignment,
+    OnboardingPlan,
+    OnboardingTemplate,
+    Task,
+    User,
+    UserSession,
+)
 from backend.app.services.onboarding_template_service import seed_onboarding_templates
 
 
@@ -96,6 +106,16 @@ def patch_employee(
     )
 
 
+def delete_employee_request(
+    client: TestClient,
+    employee_id: int,
+    *,
+    trusted_origin: bool = True,
+):
+    headers = {"Origin": "http://testserver"} if trusted_origin else {}
+    return client.delete(f"/employees/{employee_id}", headers=headers)
+
+
 def test_create_employee(client: TestClient, test_session_factory) -> None:
     response = client.post(
         "/employees",
@@ -122,6 +142,262 @@ def test_create_employee(client: TestClient, test_session_factory) -> None:
 
     with test_session_factory() as db:
         assert db.query(User).count() == 0
+
+
+def test_delete_employee_removes_owned_data_and_preserves_shared_data(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    with test_session_factory.begin() as db:
+        template = db.scalar(select(OnboardingTemplate).limit(1))
+        assert template is not None
+        employee = Employee(
+            name="Delete Me",
+            email="delete-me@example.test",
+            department=template.department,
+            role=template.role,
+            template_id=template.id,
+        )
+        other_employee = Employee(
+            name="Keep Me",
+            email="keep-me@example.test",
+            department=template.department,
+            role=template.role,
+            template_id=template.id,
+        )
+        admin_user = User(
+            email="deletion-admin@example.test",
+            password_hash="not-used-in-test",
+            role="admin",
+        )
+        linked_manager = User(
+            email=employee.email,
+            password_hash="not-used-in-test",
+            role="manager",
+        )
+        other_manager = User(
+            email="other-manager@example.test",
+            password_hash="not-used-in-test",
+            role="manager",
+        )
+        db.add_all([employee, other_employee, admin_user, linked_manager, other_manager])
+        db.flush()
+
+        owned_plan = OnboardingPlan(employee_id=employee.id, title="Owned plan")
+        other_plan = OnboardingPlan(employee_id=other_employee.id, title="Other plan")
+        db.add_all([owned_plan, other_plan])
+        db.flush()
+        owned_task = Task(plan_id=owned_plan.id, title="Owned task", position=1)
+        other_task = Task(plan_id=other_plan.id, title="Other task", position=1)
+        db.add_all([owned_task, other_task])
+
+        linked_manager.employee_id = employee.id
+        linked_manager.employee = employee
+        db.add_all(
+            [
+                UserSession(
+                    user=linked_manager,
+                    token_hash="delete-linked-session",
+                    last_seen_at=datetime.now(timezone.utc),
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+                ),
+                Invitation(
+                    email=employee.email,
+                    role="employee",
+                    employee_id=employee.id,
+                    token_hash="delete-employee-invitation",
+                    created_by_user_id=admin_user.id,
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+                ),
+                Invitation(
+                    email="unrelated-invite@example.test",
+                    role="employee",
+                    employee_id=None,
+                    token_hash="preserve-unrelated-invitation",
+                    created_by=linked_manager,
+                    expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+                ),
+                ManagerAssignment(manager=admin_user, employee=employee),
+                ManagerAssignment(manager=linked_manager, employee=other_employee),
+                ManagerAssignment(manager=other_manager, employee=other_employee),
+                CompanyDocument(
+                    document_name="shared-policy.md",
+                    normalized_name="shared-policy.md",
+                    media_type="text/markdown",
+                    status="completed",
+                ),
+            ]
+        )
+        db.flush()
+        employee_id = employee.id
+        other_employee_id = other_employee.id
+        owned_plan_id = owned_plan.id
+        other_plan_id = other_plan.id
+        owned_task_id = owned_task.id
+        other_task_id = other_task.id
+        template_id = template.id
+        admin_user_id = admin_user.id
+        linked_manager_id = linked_manager.id
+        other_manager_id = other_manager.id
+
+    response = delete_employee_request(client, employee_id)
+
+    assert response.status_code == 204
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id) is None
+        assert db.get(User, linked_manager_id) is None
+        assert db.scalar(
+            select(UserSession).where(
+                UserSession.token_hash == "delete-linked-session"
+            )
+        ) is None
+        assert db.get(OnboardingPlan, owned_plan_id) is None
+        assert db.get(Task, owned_task_id) is None
+        assert db.get(Employee, other_employee_id) is not None
+        assert db.get(OnboardingPlan, other_plan_id) is not None
+        assert db.get(Task, other_task_id) is not None
+        assert db.get(OnboardingTemplate, template_id) is not None
+        assert db.query(CompanyDocument).count() == 1
+        assert db.scalar(
+            select(Invitation).where(
+                Invitation.token_hash == "delete-employee-invitation"
+            )
+        ) is None
+        retained_invitation = db.scalar(
+            select(Invitation).where(
+                Invitation.token_hash == "preserve-unrelated-invitation"
+            )
+        )
+        assert retained_invitation is not None
+        assert retained_invitation.created_by_user_id is None
+        assignments = db.scalars(select(ManagerAssignment)).all()
+        assert len(assignments) == 1
+        assert assignments[0].manager_user_id == other_manager_id
+        assert assignments[0].employee_id == other_employee_id
+        assert db.get(User, admin_user_id) is not None
+
+
+def test_delete_employee_preserves_linked_admin_account_and_session(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    with test_session_factory.begin() as db:
+        employee = Employee(
+            name="Admin Profile",
+            email="admin-profile@example.test",
+            department="Engineering",
+            role="Administrator",
+        )
+        admin_user = User(
+            email="linked-admin@example.test",
+            password_hash="not-used-in-test",
+            role="admin",
+            employee=employee,
+        )
+        db.add(admin_user)
+        db.flush()
+        session = UserSession(
+            user=admin_user,
+            token_hash="preserved-admin-session",
+            last_seen_at=datetime.now(timezone.utc),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
+        db.add(session)
+        db.flush()
+        employee_id = employee.id
+        admin_user_id = admin_user.id
+        session_id = session.id
+
+    response = delete_employee_request(client, employee_id)
+
+    assert response.status_code == 204
+    with test_session_factory() as db:
+        retained_admin = db.get(User, admin_user_id)
+        assert retained_admin is not None
+        assert retained_admin.role == "admin"
+        assert retained_admin.employee_id is None
+        assert db.get(UserSession, session_id) is not None
+
+
+def test_delete_employee_failure_rolls_back_all_deletions(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client, email="rollback-delete@example.com")
+    with test_session_factory.begin() as db:
+        plan = OnboardingPlan(employee_id=employee_id, title="Rollback plan")
+        db.add(plan)
+        db.flush()
+        task = Task(plan_id=plan.id, title="Rollback task", position=1)
+        db.add(task)
+        db.flush()
+        plan_id = plan.id
+        task_id = task.id
+
+    def fail_employee_delete(mapper, connection, employee) -> None:
+        raise RuntimeError("simulated delete failure")
+
+    event.listen(Employee, "before_delete", fail_employee_delete)
+    try:
+        response = delete_employee_request(client, employee_id)
+    finally:
+        event.remove(Employee, "before_delete", fail_employee_delete)
+
+    assert response.status_code == 500
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id) is not None
+        assert db.get(OnboardingPlan, plan_id) is not None
+        assert db.get(Task, task_id) is not None
+
+
+def test_delete_employee_requires_admin_and_trusted_origin(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client, email="authorization-delete@example.com")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=25,
+        role="manager",
+        employee_id=None,
+    )
+
+    non_admin_response = delete_employee_request(client, employee_id)
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=1,
+        role="admin",
+        employee_id=None,
+    )
+    missing_origin_response = delete_employee_request(
+        client,
+        employee_id,
+        trusted_origin=False,
+    )
+
+    assert non_admin_response.status_code == 403
+    assert missing_origin_response.status_code == 403
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id) is not None
+
+
+def test_delete_employee_returns_404_for_missing_record(client: TestClient) -> None:
+    response = delete_employee_request(client, 999999)
+
+    assert response.status_code == 404
+
+
+def test_delete_employee_requires_authentication(
+    client: TestClient,
+    test_session_factory,
+) -> None:
+    employee_id = create_employee(client, email="unauthenticated-delete@example.com")
+    app.dependency_overrides.pop(get_current_user, None)
+
+    response = delete_employee_request(client, employee_id)
+
+    assert response.status_code == 401
+    with test_session_factory() as db:
+        assert db.get(Employee, employee_id) is not None
 
 
 def test_create_employee_with_profile_fields(client: TestClient) -> None:
