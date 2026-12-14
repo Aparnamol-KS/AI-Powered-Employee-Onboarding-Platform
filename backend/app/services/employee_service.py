@@ -17,9 +17,7 @@ from backend.app.models import (
 def delete_employee(db: Session, employee: Employee) -> None:
     """Delete an employee and exclusively owned data in the caller's transaction.
 
-    Shared templates and company documents are intentionally not touched. Admin
-    accounts are retained and detached from the employee; employee and manager
-    accounts linked to this employee are removed with their sessions.
+    employee and manager accounts linked to this employee are removed with their sessions.
     """
     employee_id = employee.id
     plan_ids = select(OnboardingPlan.id).where(
