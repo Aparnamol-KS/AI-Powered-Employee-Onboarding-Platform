@@ -1,13 +1,18 @@
-from collections.abc import Iterator
 import logging
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import Session as OrmSession
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 import backend.app.routes.knowledge as knowledge_route
-from backend.app.main import app
+from backend.app.database import Base, get_db
 from backend.app.dependencies.auth import get_current_user
+from backend.app.main import app
 from backend.app.routes.knowledge import (
     get_answer_generation_service,
     get_vector_store,
@@ -88,7 +93,37 @@ def api_client() -> Iterator[
 ]:
     vector_store = FakeVectorStore()
     answer_service = FakeAnswerGenerationService()
+
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(test_engine, "connect")
+    def enable_foreign_keys(dbapi_connection, connection_record) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(bind=test_engine)
+
+    test_session_factory = sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        autocommit=False,
+    )
+
     previous_overrides = app.dependency_overrides.copy()
+
+    def override_get_db() -> Iterator[OrmSession]:
+        db = test_session_factory()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_vector_store] = lambda: vector_store
     app.dependency_overrides[get_answer_generation_service] = lambda: answer_service
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
@@ -96,12 +131,14 @@ def api_client() -> Iterator[
         role="employee",
         employee_id=1,
     )
+
     try:
         with TestClient(app) as client:
             yield client, vector_store, answer_service
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(previous_overrides)
+        test_engine.dispose()
 
 
 def test_ask_returns_answer_and_preserves_citation_metadata(
