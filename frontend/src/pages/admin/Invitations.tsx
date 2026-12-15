@@ -30,30 +30,18 @@ export default function Invitations() {
   const [error, setError] = useState<string | null>(null)
   const [activationLink, setActivationLink] = useState<string | null>(null)
   const [copyMessage, setCopyMessage] = useState('')
+  const [currentTime, setCurrentTime] = useState<number | null>(null)
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const [pending, employeeList] = await Promise.all([getPendingInvitations(), getEmployees()])
-      setInvitations(pending)
-      setEmployees(employeeList)
-    } catch (loadError) {
-      setError(getRequestError(loadError, 'Invitations or employee records could not be loaded.'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  
+  
 
-  useEffect(() => {
-    void loadData()
-  }, [loadData])
+  const prefillRequestedEmployee = useCallback((employeeList: Employee[]) => {
+    if (prefillHandled.current || !requestedEmployeeId) return
 
-  useEffect(() => {
-    if (prefillHandled.current || !requestedEmployeeId || employees.length === 0) return
-    const requestedEmployee = employees.find(
+    const requestedEmployee = employeeList.find(
       (employee) => employee.id === Number(requestedEmployeeId),
     )
+
     if (
       requestedEmployee
       && requestedEmployee.is_active
@@ -64,7 +52,75 @@ export default function Invitations() {
       setEmployeeId(String(requestedEmployee.id))
       prefillHandled.current = true
     }
-  }, [employees, requestedEmployeeId])
+  }, [requestedEmployeeId])
+
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [pending, employeeList] = await Promise.all([getPendingInvitations(), getEmployees()])
+      setInvitations(pending)
+      setEmployees(employeeList)
+      prefillRequestedEmployee(employeeList)
+    } catch (loadError) {
+      setError(getRequestError(loadError, 'Invitations or employee records could not be loaded.'))
+    } finally {
+      setLoading(false)
+    }
+  }, [prefillRequestedEmployee])
+
+  useEffect(() => {
+    let active = true
+
+    async function initializeData() {
+      try {
+        const [pending, employeeList] = await Promise.all([
+          getPendingInvitations(),
+          getEmployees(),
+        ])
+
+        if (!active) return
+
+        setInvitations(pending)
+        setEmployees(employeeList)
+        prefillRequestedEmployee(employeeList)
+      } catch (loadError) {
+        if (active) {
+          setError(
+            getRequestError(
+              loadError,
+              'Invitations or employee records could not be loaded.',
+            ),
+          )
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void initializeData()
+
+    return () => {
+      active = false
+    }
+  }, [prefillRequestedEmployee])
+
+  useEffect(() => {
+    const updateTime = () => setCurrentTime(Date.now())
+
+    const timeoutId = window.setTimeout(updateTime, 0)
+    const intervalId = window.setInterval(updateTime, 60_000)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      window.clearInterval(intervalId)
+    }
+  }, [])
+
+  
 
   const matchingEmployees = useMemo(() => {
     const normalizedEmail = email.trim().toLowerCase()
@@ -204,7 +260,8 @@ export default function Invitations() {
           <ul className="mt-4 divide-y divide-[#353943]">
             {displayedInvitations.map((invitation) => {
               const isRevoked = invitation.revoked_at !== null
-              const isExpired = new Date(invitation.expires_at).getTime() <= Date.now()
+              const isExpired = currentTime !== null
+                && new Date(invitation.expires_at).getTime() <= currentTime
               const canRevoke = !isRevoked && invitation.used_at === null && invitations.some((item) => item.id === invitation.id)
               const invitationStatus = isRevoked ? 'Revoked' : invitation.used_at ? 'Used' : isExpired ? 'Expired' : 'Pending'
               return (

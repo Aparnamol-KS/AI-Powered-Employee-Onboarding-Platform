@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 
-import { useAuth } from '../components/auth/AuthContext'
+import { useAuth } from '../components/auth/useAuth'
 import type { UserRole } from '../services/authApi'
 
 const roleHome: Record<UserRole, string> = {

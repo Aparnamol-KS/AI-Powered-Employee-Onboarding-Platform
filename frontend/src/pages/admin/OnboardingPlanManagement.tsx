@@ -114,85 +114,116 @@ export default function OnboardingPlanManagement() {
 
   useEffect(() => {
     let current = true
-    setEmployeesLoading(true)
-    setEmployeesError('')
-    getEmployees()
-      .then((result) => {
+
+    async function initializeEmployees() {
+      try {
+        const result = await getEmployees()
+
         if (!current) return
+
         setEmployees(result)
+        setPlansLoading(true)
         setSelectedEmployeeId((selectedId) => (
           selectedId !== null && result.some((employee) => employee.id === selectedId)
             ? selectedId
             : result[0]?.id ?? null
         ))
-      })
-      .catch((error: unknown) => {
-        if (current) setEmployeesError(requestError(error, 'Could not load employees. Please try again.'))
-      })
-      .finally(() => {
-        if (current) setEmployeesLoading(false)
-      })
+      } catch (error: unknown) {
+        if (current) {
+          setEmployeesError(
+            requestError(error, 'Could not load employees. Please try again.'),
+          )
+        }
+      } finally {
+        if (current) {
+          setEmployeesLoading(false)
+        }
+      }
+    }
 
-    return () => { current = false }
+    void initializeEmployees()
+
+    return () => {
+      current = false
+    }
   }, [employeeRetry])
 
   useEffect(() => {
     let current = true
-    setPlans([])
-    setSelectedPlanId(null)
-    setDetailsByPlanId({})
-    setPlansError('')
-    setDetailsError('')
-    setGenerationError('')
-    setAIDraft(null)
-    setApprovalError('')
-    setSuccess('')
+
     if (selectedEmployeeId === null) {
-      setPlansLoading(false)
-      return () => { current = false }
+      return () => {
+        current = false
+      }
     }
 
-    setPlansLoading(true)
-    getEmployeePlans(selectedEmployeeId)
-      .then((result) => {
+    const employeeId = selectedEmployeeId
+
+    async function initializePlans() {
+      try {
+        const result = await getEmployeePlans(employeeId)
+
         if (!current) return
+
         setPlans(result)
         setSelectedPlanId(result[0]?.id ?? null)
-      })
-      .catch((error: unknown) => {
-        if (current) setPlansError(requestError(error, 'Could not load this employee’s plans.'))
-      })
-      .finally(() => {
-        if (current) setPlansLoading(false)
-      })
+      } catch (error: unknown) {
+        if (current) {
+          setPlansError(
+            requestError(error, 'Could not load this employee’s plans.'),
+          )
+        }
+      } finally {
+        if (current) {
+          setPlansLoading(false)
+        }
+      }
+    }
 
-    return () => { current = false }
+    void initializePlans()
+
+    return () => {
+      current = false
+    }
   }, [selectedEmployeeId, planRetry])
 
   useEffect(() => {
     let current = true
-    setDetailsError('')
+
     if (selectedPlanId === null || detailsByPlanId[selectedPlanId]) {
-      setDetailsLoading(false)
-      return () => { current = false }
+      return () => {
+        current = false
+      }
+    }
+    const planId = selectedPlanId
+    async function initializeDetails() {
+      try {
+        const result = await getPlanDetails(planId)
+
+        if (current) {
+          setDetailsByPlanId((existing) => ({
+            ...existing,
+            [result.id]: result,
+          }))
+        }
+      } catch (error: unknown) {
+        if (current) {
+          setDetailsError(
+            requestError(error, 'Could not load this plan’s tasks.'),
+          )
+        }
+      } finally {
+        if (current) {
+          setDetailsLoading(false)
+        }
+      }
     }
 
-    setDetailsLoading(true)
-    setDetailsError('')
-    getPlanDetails(selectedPlanId)
-      .then((result) => {
-        if (current) {
-          setDetailsByPlanId((existing) => ({ ...existing, [result.id]: result }))
-        }
-      })
-      .catch((error: unknown) => {
-        if (current) setDetailsError(requestError(error, 'Could not load this plan’s tasks.'))
-      })
-      .finally(() => {
-        if (current) setDetailsLoading(false)
-      })
+    void initializeDetails()
 
-    return () => { current = false }
+    return () => {
+      current = false
+    }
   }, [selectedPlanId, detailRetry, detailsByPlanId])
 
   async function handleGenerate() {
@@ -208,12 +239,12 @@ export default function OnboardingPlanManagement() {
         existing.some((plan) => plan.id === generated.id)
           ? existing
           : [...existing, {
-              id: generated.id,
-              employee_id: generated.employee_id,
-              template_id: generated.template_id,
-              title: generated.title,
-              created_at: generated.created_at,
-            }].sort((left, right) => left.id - right.id)
+            id: generated.id,
+            employee_id: generated.employee_id,
+            template_id: generated.template_id,
+            title: generated.title,
+            created_at: generated.created_at,
+          }].sort((left, right) => left.id - right.id)
       ))
       setDetailsByPlanId((existing) => ({ ...existing, [generated.id]: generated }))
       setSelectedPlanId(generated.id)
@@ -333,12 +364,12 @@ export default function OnboardingPlanManagement() {
         existing.some((plan) => plan.id === savedPlan.id)
           ? existing
           : [...existing, {
-              id: savedPlan.id,
-              employee_id: savedPlan.employee_id,
-              template_id: savedPlan.template_id,
-              title: savedPlan.title,
-              created_at: savedPlan.created_at,
-            }].sort((left, right) => left.id - right.id)
+            id: savedPlan.id,
+            employee_id: savedPlan.employee_id,
+            template_id: savedPlan.template_id,
+            title: savedPlan.title,
+            created_at: savedPlan.created_at,
+          }].sort((left, right) => left.id - right.id)
       ))
       setDetailsByPlanId((existing) => ({ ...existing, [savedPlan.id]: savedPlan }))
       setSelectedPlanId(savedPlan.id)
@@ -366,7 +397,11 @@ export default function OnboardingPlanManagement() {
         <p className="mt-1 text-sm text-[#A7ADBB]">Review existing plans or generate and save a role-specific plan for an employee.</p>
       </header>
 
-      {employeesError && <div role="alert" className="rounded-lg border border-rose-400/30 bg-rose-950/30 p-4 text-sm text-rose-200"><p>{employeesError}</p><button type="button" onClick={() => setEmployeeRetry((attempt) => attempt + 1)} className="mt-2 font-medium underline">Retry</button></div>}
+      {employeesError && <div role="alert" className="rounded-lg border border-rose-400/30 bg-rose-950/30 p-4 text-sm text-rose-200"><p>{employeesError}</p><button type="button" onClick={() => {
+        setEmployeesLoading(true)
+        setEmployeesError('')
+        setEmployeeRetry((attempt) => attempt + 1)
+      }} className="mt-2 font-medium underline">Retry</button></div>}
 
       <section className="space-y-4 rounded-xl border border-[#353943] bg-[#20232B] p-5" aria-label="Select employee">
         <div>
@@ -376,7 +411,20 @@ export default function OnboardingPlanManagement() {
           ) : employees.length === 0 ? (
             <p className="text-sm text-[#A7ADBB]">No employees are available. Create an employee record first.</p>
           ) : (
-            <select id="plan-employee" value={selectedEmployeeId ?? ''} onChange={(event) => setSelectedEmployeeId(Number(event.target.value))} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400">
+                <select id="plan-employee" value={selectedEmployeeId ?? ''} onChange={(event) => {
+                  setPlans([])
+                  setSelectedPlanId(null)
+                  setDetailsByPlanId({})
+                  setPlansError('')
+                  setDetailsError('')
+                  setGenerationError('')
+                  setAIDraft(null)
+                  setApprovalError('')
+                  setSuccess('')
+                  setPlansLoading(true)
+
+                  setSelectedEmployeeId(Number(event.target.value))
+                }} className="w-full rounded-lg border border-[#353943] bg-[#17191F] px-3 py-2.5 text-sm text-white outline-none focus:border-indigo-400">
               {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.name} — {employee.department} · {employee.role}</option>)}
             </select>
           )}
@@ -521,10 +569,18 @@ export default function OnboardingPlanManagement() {
       <section className="grid min-w-0 gap-5 lg:grid-cols-[minmax(15rem,0.8fr)_minmax(0,1.4fr)]" aria-label="Employee onboarding plans">
         <div className="min-w-0 rounded-xl border border-[#353943] bg-[#20232B] p-5">
           <h2 className="font-semibold text-[#F1F3F8]">Existing plans</h2>
-          {plansLoading ? <p role="status" className="py-5 text-sm text-[#A7ADBB]">Loading plans...</p> : plansError ? <div role="alert" className="py-4 text-sm text-rose-200"><p>{plansError}</p><button type="button" onClick={() => setPlanRetry((attempt) => attempt + 1)} className="mt-2 underline">Retry</button></div> : plans.length === 0 ? <p className="py-5 text-sm text-[#A7ADBB]">No plans exist for this employee yet.</p> : (
+          {plansLoading ? <p role="status" className="py-5 text-sm text-[#A7ADBB]">Loading plans...</p> : plansError ? <div role="alert" className="py-4 text-sm text-rose-200"><p>{plansError}</p><button type="button" onClick={() => {
+            setPlansLoading(true)
+            setPlansError('')
+            setPlanRetry((attempt) => attempt + 1)
+          }} className="mt-2 underline">Retry</button></div> : plans.length === 0 ? <p className="py-5 text-sm text-[#A7ADBB]">No plans exist for this employee yet.</p> : (
             <ul className="mt-3 space-y-2">
               {plans.map((plan) => <li key={plan.id}>
-                <button type="button" onClick={() => setSelectedPlanId(plan.id)} aria-pressed={selectedPlanId === plan.id} className={`w-full rounded-lg border p-3 text-left transition ${selectedPlanId === plan.id ? 'border-indigo-400/50 bg-indigo-500/10' : 'border-[#353943] bg-[#17191F] hover:border-[#4A5060]'}`}>
+                <button type="button" onClick={() => {
+                  setDetailsError('')
+                  setDetailsLoading(!detailsByPlanId[plan.id])
+                  setSelectedPlanId(plan.id)
+                }} aria-pressed={selectedPlanId === plan.id} className={`w-full rounded-lg border p-3 text-left transition ${selectedPlanId === plan.id ? 'border-indigo-400/50 bg-indigo-500/10' : 'border-[#353943] bg-[#17191F] hover:border-[#4A5060]'}`}>
                   <span className="block break-words text-sm font-medium text-[#F1F3F8]">{plan.title}</span>
                   <span className="mt-1 block text-xs text-[#858C9A]">Created {new Date(plan.created_at).toLocaleDateString()}</span>
                 </button>
@@ -535,7 +591,11 @@ export default function OnboardingPlanManagement() {
 
         <div className="min-w-0 rounded-xl border border-[#353943] bg-[#20232B] p-5" aria-live="polite">
           <h2 className="font-semibold text-[#F1F3F8]">Plan details</h2>
-          {detailsLoading ? <p role="status" className="py-5 text-sm text-[#A7ADBB]">Loading plan tasks...</p> : detailsError ? <div role="alert" className="py-4 text-sm text-rose-200"><p>{detailsError}</p><button type="button" onClick={() => setDetailRetry((attempt) => attempt + 1)} className="mt-2 underline">Retry</button></div> : planDetails && selectedPlan ? (
+          {detailsLoading ? <p role="status" className="py-5 text-sm text-[#A7ADBB]">Loading plan tasks...</p> : detailsError ? <div role="alert" className="py-4 text-sm text-rose-200"><p>{detailsError}</p><button type="button" onClick={() => {
+            setDetailsLoading(true)
+            setDetailsError('')
+            setDetailRetry((attempt) => attempt + 1)
+          }} className="mt-2 underline">Retry</button></div> : planDetails && selectedPlan ? (
             <>
               <div className="mt-3 border-b border-[#353943] pb-4">
                 <h3 className="break-words text-lg font-medium text-[#F1F3F8]">{planDetails.title}</h3>

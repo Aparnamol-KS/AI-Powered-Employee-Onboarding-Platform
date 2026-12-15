@@ -102,9 +102,40 @@ export default function EmployeeManagement() {
     }
   }, [])
 
+
   useEffect(() => {
-    void loadEmployees()
-  }, [loadEmployees])
+    let active = true
+
+    async function initializeEmployees() {
+      try {
+        const [employeeList, invitations, activeTemplates] = await Promise.all([
+          getEmployees(),
+          getPendingInvitations(),
+          getOnboardingTemplates(),
+        ])
+
+        if (!active) return
+
+        setEmployees(employeeList)
+        setPendingInvitations(invitations)
+        setTemplates(activeTemplates)
+      } catch (loadError) {
+        if (active) {
+          setError(getErrorMessage(loadError, 'Could not load employees. Please try again.'))
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void initializeEmployees()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

@@ -37,15 +37,23 @@ export default function CompanyDocuments() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError('')
+
     getCompanyDocuments()
-      .then((items) => { if (active) setDocuments(items) })
-      .catch((reason: unknown) => {
-        if (active) setError(errorMessage(reason, 'Could not load company documents.'))
+      .then((items) => {
+        if (active) setDocuments(items)
       })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
+      .catch((reason: unknown) => {
+        if (active) {
+          setError(errorMessage(reason, 'Could not load company documents.'))
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
   }, [retry])
 
   async function submitFile(event: ChangeEvent<HTMLInputElement>) {
@@ -114,7 +122,18 @@ export default function CompanyDocuments() {
         <p className="mt-1 text-sm text-[#A7ADBB]">Manage files used by the Knowledge Assistant. Uploading a file with the same name replaces its managed version.</p>
       </header>
 
-      {error && <div className="rounded-lg border border-rose-400/30 bg-rose-950/30 p-4 text-sm text-rose-200" role="alert"><p>{error}</p><button type="button" onClick={() => setRetry((attempt) => attempt + 1)} className="mt-2 underline">Reload documents</button></div>}
+      {error && <div className="rounded-lg border border-rose-400/30 bg-rose-950/30 p-4 text-sm text-rose-200" role="alert"><p>{error}</p><button
+        type="button"
+        onClick={() => {
+          setLoading(true)
+          setError('')
+          setRetry((attempt) => attempt + 1)
+        }}
+        className="mt-2 underline"
+      >
+        Reload documents
+      </button></div>}
+
       {notice && <p className="rounded-lg border border-emerald-400/20 bg-emerald-950/20 p-3 text-sm text-emerald-200" role="status">{notice}</p>}
 
       <section className="rounded-xl border border-[#353943] bg-[#20232B] p-5" aria-label="Upload company document">

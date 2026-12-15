@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useAuth } from './components/auth/AuthContext'
+import { useAuth } from './components/auth/useAuth'
 import { EmployeeSelector } from './components/dashboard/EmployeeSelector'
 import { ChatInput } from './components/knowledge/ChatInput'
 import { ChatMessage, type ConversationMessage } from './components/knowledge/ChatMessage'

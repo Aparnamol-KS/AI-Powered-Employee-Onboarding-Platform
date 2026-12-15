@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import EmployeeAgentChat from '../../components/agent/EmployeeAgentChat'
-import { useAuth } from '../../components/auth/AuthContext'
+import { useAuth } from '../../components/auth/useAuth'
 import { getEmployees } from '../../services/employeeApi'
 import {
     getEmployeePlans,
@@ -22,6 +22,38 @@ type DashboardData = {
     nextTask: Task | null
 }
 
+async function fetchDashboardData(employeeId: number): Promise<DashboardData> {
+    const employees = await getEmployees()
+
+    const employee = employees.find(
+        (item) => item.id === employeeId,
+    )
+
+    if (!employee) {
+        throw new Error('Employee profile could not be found.')
+    }
+
+    const plans: OnboardingPlan[] =
+        await getEmployeePlans(employee.id)
+
+    const planDetails = await Promise.all(
+        plans.map((plan) => getPlanDetails(plan.id)),
+    )
+
+    const nextTasks = await Promise.all(
+        plans.map((plan) => getNextTask(plan.id)),
+    )
+
+    const nextTask =
+        nextTasks.find((result) => result.task !== null)?.task ?? null
+
+    return {
+        employee,
+        plans: planDetails,
+        nextTask,
+    }
+}
+
 export default function EmployeeDashboard() {
     const { user, logout } = useAuth()
 
@@ -30,8 +62,10 @@ export default function EmployeeDashboard() {
     const [error, setError] = useState('')
     const [completingTaskId, setCompletingTaskId] = useState<number | null>(null)
 
+    const employeeId = user?.employee_id
+
     const loadDashboard = useCallback(async () => {
-        if (!user?.employee_id) {
+        if (!employeeId) {
             setError('Your account is not linked to an employee profile.')
             setLoading(false)
             return
@@ -40,44 +74,51 @@ export default function EmployeeDashboard() {
         try {
             setError('')
 
-            const employees = await getEmployees()
-            const employee = employees.find(
-                (item) => item.id === user.employee_id,
-            )
-
-            if (!employee) {
-                throw new Error('Employee profile could not be found.')
-            }
-
-            const plans: OnboardingPlan[] =
-                await getEmployeePlans(employee.id)
-
-            const planDetails = await Promise.all(
-                plans.map((plan) => getPlanDetails(plan.id)),
-            )
-
-            const nextTasks = await Promise.all(
-                plans.map((plan) => getNextTask(plan.id)),
-            )
-
-            const nextTask =
-                nextTasks.find((result) => result.task !== null)?.task ?? null
-
-            setData({
-                employee,
-                plans: planDetails,
-                nextTask,
-            })
+            const dashboard = await fetchDashboardData(employeeId)
+            setData(dashboard)
         } catch (err) {
             setError(getApiErrorMessage(err, 'Unable to load your dashboard.'))
         } finally {
             setLoading(false)
         }
-    }, [user?.employee_id])
+    }, [employeeId])
 
     useEffect(() => {
-        void loadDashboard()
-    }, [loadDashboard])
+        let active = true
+
+        async function initializeDashboard() {
+            try {
+                if (!employeeId) {
+                    throw new Error(
+                        'Your account is not linked to an employee profile.',
+                    )
+                }
+
+                const dashboard = await fetchDashboardData(employeeId)
+
+                if (!active) return
+
+                setData(dashboard)
+                setError('')
+            } catch (err) {
+                if (active) {
+                    setError(
+                        getApiErrorMessage(err, 'Unable to load your dashboard.'),
+                    )
+                }
+            } finally {
+                if (active) {
+                    setLoading(false)
+                }
+            }
+        }
+
+        void initializeDashboard()
+
+        return () => {
+            active = false
+        }
+    }, [employeeId])
 
     async function handleCompleteTask(taskId: number) {
         try {

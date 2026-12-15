@@ -1,7 +1,7 @@
 
 import { Navigate, Route, Routes } from 'react-router-dom'
 
-import { useAuth } from '../components/auth/AuthContext'
+import { useAuth } from '../components/auth/useAuth'
 import ProtectedRoute from '../components/auth/ProtectedRoute'
 import App from '../App'
 import type { UserRole } from '../services/authApi'

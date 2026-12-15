@@ -5,7 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 
 import './index.css'
 import AppRoutes from './routes/AppRoutes'
-import { AuthProvider } from './components/auth/AuthContext'
+import { AuthProvider } from './components/auth/AuthProvider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

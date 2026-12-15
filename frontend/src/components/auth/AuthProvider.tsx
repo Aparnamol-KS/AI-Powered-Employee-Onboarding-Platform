@@ -1,8 +1,5 @@
-
 import {
-    createContext,
     useCallback,
-    useContext,
     useEffect,
     useState,
     type ReactNode,
@@ -12,25 +9,12 @@ import {
     getCurrentUser,
     login as loginRequest,
     logout as logoutRequest,
-    type CurrentUser,
-    type LoginCredentials,
 } from '../../services/authApi'
 
-
-
-interface AuthContextValue {
-    user: CurrentUser | null
-    loading: boolean
-    isAuthenticated: boolean
-    login: (credentials: LoginCredentials) => Promise<CurrentUser>
-    logout: () => Promise<void>
-    refreshUser: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+import { AuthContext, type AuthContextValue } from './AuthContext'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-    const [user, setUser] = useState<CurrentUser | null>(null)
+    const [user, setUser] = useState<AuthContextValue['user']>(null)
     const [loading, setLoading] = useState(true)
 
     const refreshUser = useCallback(async () => {
@@ -51,7 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void initializeAuth()
     }, [refreshUser])
 
-    const login = async (credentials: LoginCredentials) => {
+    const login = async (credentials: Parameters<AuthContextValue['login']>[0]) => {
         await loginRequest(credentials)
 
         const currentUser = await getCurrentUser()
@@ -82,14 +66,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             {children}
         </AuthContext.Provider>
     )
-}
-
-export function useAuth() {
-    const context = useContext(AuthContext)
-
-    if (!context) {
-        throw new Error('useAuth must be used within an AuthProvider')
-    }
-
-    return context
 }
