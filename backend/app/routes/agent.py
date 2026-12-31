@@ -3,18 +3,20 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from langchain_core.messages import AIMessage, HumanMessage
-from sqlalchemy.orm import Session
 
 from backend.app import database
-from backend.app.agents.graph import create_employee_agent_graph
-from backend.app.dependencies.auth import get_current_user, require_trusted_origin
-from backend.app.models import Employee, User
+from backend.app.agents.graph import create_employee_agent_graph, knowledge_tool_result
+from backend.app.dependencies.auth import require_employee, require_trusted_origin
+from backend.app.dependencies.coworker_budget import require_coworker_budget
+from backend.app.models import Employee
 from backend.app.routes.knowledge import (
     get_answer_generation_service,
     get_vector_store,
 )
 from backend.app.schemas.agent import AgentChatRequest, AgentChatResponse
+from backend.app.schemas.knowledge import KnowledgeAnswerResponse
 from backend.app.services.answer_generation import AnswerGenerationService
+from backend.app.services.knowledge_index import KnowledgeIndexUnavailable
 from backend.app.services.vector_store import VectorStore
 
 logger = logging.getLogger(__name__)
@@ -53,36 +55,18 @@ def _extract_final_response(graph_result: Any) -> str:
 @router.post(
     "/chat",
     response_model=AgentChatResponse,
+    response_model_exclude_unset=True,
     dependencies=[Depends(require_trusted_origin)],
 )
 def agent_chat(
     request: AgentChatRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(database.get_db),
+    employee: Employee = Depends(require_employee),
+    _budget: None = Depends(require_coworker_budget),
     vector_store: VectorStore = Depends(get_vector_store),
     answer_service: AnswerGenerationService = Depends(
         get_answer_generation_service
     ),
 ) -> AgentChatResponse:
-    if current_user.role != "employee":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Employee access required.",
-        )
-
-    if current_user.employee_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="An active employee account is required.",
-        )
-
-    employee = db.get(Employee, current_user.employee_id)
-    if employee is None or not employee.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="An active employee account is required.",
-        )
-
     try:
         graph = create_employee_agent_graph(
             employee_id=employee.id,
@@ -93,7 +77,15 @@ def agent_chat(
         result = graph.invoke(
             {"messages": [HumanMessage(content=request.message)]}
         )
+        knowledge_result = knowledge_tool_result(result.get("messages", []))
+        if knowledge_result is not None:
+            answer = KnowledgeAnswerResponse.model_validate_json(knowledge_result.content)
+            return AgentChatResponse(
+                response=answer.answer, status=answer.status, sources=answer.sources
+            )
         response = _extract_final_response(result)
+    except KnowledgeIndexUnavailable as exc:
+        raise HTTPException(status_code=503, detail="The knowledge index is unavailable.") from exc
     except Exception as exc:
         logger.exception("Employee agent request failed.")
         raise HTTPException(

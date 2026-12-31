@@ -43,7 +43,13 @@ def test_migration_chain_includes_document_and_plan_assignment_changes() -> None
     assert employee_profiles.down_revision == "0005_company_documents"
     assert plan_approval is not None
     assert plan_approval.down_revision == "0006_employee_profile_fields"
-    assert script_directory.get_heads() == ["0007_plan_approval_idempotency"]
+    visibility = script_directory.get_revision("0008_document_visibility")
+    assert visibility is not None
+    assert visibility.down_revision == "0007_plan_approval_idempotency"
+    generation = script_directory.get_revision("0009_knowledge_index_generation")
+    assert generation is not None
+    assert generation.down_revision == "0008_document_visibility"
+    assert script_directory.get_heads() == ["0009_knowledge_index_generation"]
 
 
 def test_all_existing_models_are_registered_in_metadata() -> None:
@@ -58,4 +64,5 @@ def test_all_existing_models_are_registered_in_metadata() -> None:
         "onboarding_templates",
         "onboarding_template_tasks",
         "company_documents",
+        "knowledge_index_generation",
     }

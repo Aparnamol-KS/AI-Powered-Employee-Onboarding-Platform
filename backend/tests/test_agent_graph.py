@@ -3,11 +3,16 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.tools import tool
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.agents.graph import (
     EMPLOYEE_AGENT_SYSTEM_PROMPT,
+    MAX_TOOL_ROUNDS,
+    TOOL_LIMIT_RESPONSE,
+    _create_groq_model,
     create_employee_agent_graph,
 )
 from backend.app.services.answer_generation import AnswerGenerationService
@@ -18,7 +23,6 @@ class FakeModel:
     def __init__(self) -> None:
         self.tools = {}
         self.invocations = 0
-        self.second_call_messages = []
 
     def bind_tools(self, tools):
         self.tools = {agent_tool.name: agent_tool for agent_tool in tools}
@@ -39,12 +43,11 @@ class FakeModel:
                 ],
             )
 
-        self.second_call_messages = messages
-        return AIMessage(content="The handbook search returned its answer.")
+        raise AssertionError("Document output must not reach the tool-enabled model")
 
 
 class FakeVectorStore:
-    def search(self, question: str, top_k: int = 5) -> list:
+    def search(self, question: str, top_k: int = 5, *, allowed_source_paths: set[str]) -> list:
         assert question == "Where is the handbook?"
         assert top_k == 3
         return []
@@ -81,12 +84,17 @@ def test_graph_constructs_with_injected_model() -> None:
     assert set(model.tools) == {
         "get_my_tasks",
         "get_next_task",
-        "complete_task",
         "search_knowledge",
     }
 
 
-def test_graph_runs_tool_and_returns_assistant_response() -> None:
+def test_graph_stops_after_knowledge_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "backend.app.agents.tools.search_company_knowledge",
+        lambda _db, _role, store, question: store.search(
+            question, top_k=3, allowed_source_paths=set()
+        ),
+    )
     model = FakeModel()
     graph = build_test_graph(model)
 
@@ -94,33 +102,10 @@ def test_graph_runs_tool_and_returns_assistant_response() -> None:
         {"messages": [HumanMessage(content="Where is the handbook?")]}
     )
 
-    assert result["messages"][-1].content == "The handbook search returned its answer."
-    assert model.invocations == 2
-
-
-def test_tool_result_is_added_to_conversation_before_assistant_reply() -> None:
-    model = FakeModel()
-    graph = build_test_graph(model)
-
-    result = graph.invoke(
-        {"messages": [HumanMessage(content="Where is the handbook?")]}
-    )
-
-    tool_messages = [
-        message
-        for message in result["messages"]
-        if isinstance(message, ToolMessage)
-    ]
-    assert len(tool_messages) == 1
-    assert (
-        "The handbook is available in the employee portal."
-        in tool_messages[0].content
-    )
-    assert any(
-        isinstance(message, ToolMessage)
-        for message in model.second_call_messages
-    )
-    assert EMPLOYEE_AGENT_SYSTEM_PROMPT
+    result_message = result["messages"][-1]
+    assert isinstance(result_message, ToolMessage)
+    assert "The handbook is available in the employee portal." in result_message.content
+    assert model.invocations == 1
 
 
 def test_system_prompt_hides_internal_ids_and_requires_real_prerequisite_facts() -> None:
@@ -141,13 +126,51 @@ def test_system_prompt_uses_next_task_for_next_step_requests() -> None:
     assert "call get_my_tasks and use that task's explicit prerequisite details" in EMPLOYEE_AGENT_SYSTEM_PROMPT
 
 
-def test_system_prompt_combines_task_details_with_document_guidance() -> None:
+def test_system_prompt_requests_task_specific_document_guidance() -> None:
     assert "search_knowledge for instructions related to its title and description" in EMPLOYEE_AGENT_SYSTEM_PROMPT
-    assert "Combine those task facts with only relevant company-document guidance" in EMPLOYEE_AGENT_SYSTEM_PROMPT
-    assert "identify document sources from the search result" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+    assert "so the knowledge answer can address the task" in EMPLOYEE_AGENT_SYSTEM_PROMPT
 
 
 def test_system_prompt_preserves_multiple_plan_behavior() -> None:
     assert "may have multiple onboarding plans" in EMPLOYEE_AGENT_SYSTEM_PROMPT
     assert "do not assume one plan is active" in EMPLOYEE_AGENT_SYSTEM_PROMPT
     assert "existing across-plan recommendation" in EMPLOYEE_AGENT_SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(("calls_per_round", "expected_rounds"), [(1, MAX_TOOL_ROUNDS), (2, 0)])
+def test_graph_bounds_tool_rounds_and_batch_size(monkeypatch, calls_per_round, expected_rounds):
+    tool_calls = 0
+
+    @tool
+    def get_next_task() -> str:
+        """Return the next task."""
+        nonlocal tool_calls
+        tool_calls += 1
+        return "Review the handbook."
+
+    monkeypatch.setattr(
+        "backend.app.agents.graph.create_employee_tools", lambda *args: [get_next_task]
+    )
+
+    class RepeatingModel(FakeModel):
+        def invoke(self, messages):
+            self.invocations += 1
+            return AIMessage(content="", tool_calls=[
+                {"name": "get_next_task", "args": {}, "id": f"{self.invocations}-{i}"}
+                for i in range(calls_per_round)
+            ])
+
+    model = RepeatingModel()
+    result = build_test_graph(model).invoke({"messages": [HumanMessage(content="What next?")]})
+
+    assert result["messages"][-1].content == TOOL_LIMIT_RESPONSE
+    assert tool_calls == expected_rounds
+    assert model.invocations == expected_rounds + 1
+
+
+def test_router_passes_groq_limits(monkeypatch):
+    monkeypatch.setattr("langchain_groq.ChatGroq", lambda **settings: settings)
+    settings = _create_groq_model("test-model")
+    assert settings["timeout"] == 8
+    assert settings["max_retries"] == 0
+    assert settings["max_tokens"] == 1024

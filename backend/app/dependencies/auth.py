@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.config import is_trusted_frontend_origin
 from backend.app.database import get_db
-from backend.app.models import User
+from backend.app.models import Employee, User
 from backend.app.services.session_service import validate_session
 
 SESSION_COOKIE_NAME = "onboardiq_session"
@@ -25,6 +25,32 @@ def get_current_user(
     # session activity update made by validate_session().
     db.commit()
     return session.user
+
+
+def get_active_employee(current_user: User, db: Session) -> Employee:
+    employee = (
+        db.get(Employee, current_user.employee_id)
+        if current_user.employee_id is not None
+        else None
+    )
+    if employee is None or not employee.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An active employee account is required.",
+        )
+    return employee
+
+
+def require_employee(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Employee:
+    if current_user.role != "employee":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Employee access required.",
+        )
+    return get_active_employee(current_user, db)
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:

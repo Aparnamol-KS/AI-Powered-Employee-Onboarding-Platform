@@ -10,6 +10,7 @@ from backend.app.services.embedding_service import (
     BATCH_SIZE,
     EMBEDDING_DIMENSION,
     MODEL_NAME,
+    MODEL_REVISION,
     QUERY_INSTRUCTION,
     EmbeddingService,
     EmbeddingServiceError,
@@ -17,9 +18,10 @@ from backend.app.services.embedding_service import (
 
 
 class FakeSentenceTransformer:
-    def __init__(self, model_name: str, device: str) -> None:
+    def __init__(self, model_name: str, device: str, revision: str | None = None) -> None:
         self.model_name = model_name
         self.device = device
+        self.revision = revision
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
 
     def encode(self, texts: list[str], **kwargs: Any) -> np.ndarray:
@@ -66,8 +68,8 @@ def test_model_loads_lazily_and_is_reused(
 ) -> None:
     constructed: list[FakeSentenceTransformer] = []
 
-    def factory(model_name: str, device: str) -> FakeSentenceTransformer:
-        model = FakeSentenceTransformer(model_name, device)
+    def factory(model_name: str, device: str, revision: str | None = None) -> FakeSentenceTransformer:
+        model = FakeSentenceTransformer(model_name, device, revision)
         constructed.append(model)
         return model
 
@@ -85,8 +87,8 @@ def test_model_loads_lazily_and_is_reused(
 def test_model_id_and_cpu_device_are_used(monkeypatch: pytest.MonkeyPatch) -> None:
     constructed: list[FakeSentenceTransformer] = []
 
-    def factory(model_name: str, device: str) -> FakeSentenceTransformer:
-        model = FakeSentenceTransformer(model_name, device)
+    def factory(model_name: str, device: str, revision: str | None = None) -> FakeSentenceTransformer:
+        model = FakeSentenceTransformer(model_name, device, revision)
         constructed.append(model)
         return model
 
@@ -95,6 +97,7 @@ def test_model_id_and_cpu_device_are_used(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert constructed[0].model_name == MODEL_NAME
     assert constructed[0].device == "cpu"
+    assert constructed[0].revision == MODEL_REVISION
 
 
 def test_chunk_encoding_arguments_shape_dtype_and_normalization(
@@ -173,10 +176,10 @@ def test_empty_chunk_list_returns_empty_array_without_loading_model(
 ) -> None:
     constructions = 0
 
-    def factory(model_name: str, device: str) -> FakeSentenceTransformer:
+    def factory(model_name: str, device: str, revision: str | None = None) -> FakeSentenceTransformer:
         nonlocal constructions
         constructions += 1
-        return FakeSentenceTransformer(model_name, device)
+        return FakeSentenceTransformer(model_name, device, revision)
 
     install_fake_sentence_transformer(monkeypatch, factory)
 
@@ -192,10 +195,10 @@ def test_blank_query_is_rejected_without_loading_model(
 ) -> None:
     constructions = 0
 
-    def factory(model_name: str, device: str) -> FakeSentenceTransformer:
+    def factory(model_name: str, device: str, revision: str | None = None) -> FakeSentenceTransformer:
         nonlocal constructions
         constructions += 1
-        return FakeSentenceTransformer(model_name, device)
+        return FakeSentenceTransformer(model_name, device, revision)
 
     install_fake_sentence_transformer(monkeypatch, factory)
 
@@ -209,7 +212,7 @@ def test_model_loading_failure_is_wrapped_and_chained(
 ) -> None:
     original_error = RuntimeError("model files unavailable")
 
-    def fail_loading(model_name: str, device: str) -> None:
+    def fail_loading(model_name: str, device: str, revision: str | None = None) -> None:
         raise original_error
 
     install_fake_sentence_transformer(monkeypatch, fail_loading)

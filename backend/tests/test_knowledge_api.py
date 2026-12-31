@@ -11,8 +11,11 @@ from sqlalchemy.pool import StaticPool
 
 import backend.app.routes.knowledge as knowledge_route
 from backend.app.database import Base, get_db
+from backend.app.dependencies import coworker_budget
 from backend.app.dependencies.auth import get_current_user
 from backend.app.main import app
+from backend.app.models import Employee
+from backend.app.models.company_document import KnowledgeIndexGeneration
 from backend.app.routes.knowledge import (
     get_answer_generation_service,
     get_vector_store,
@@ -25,6 +28,7 @@ from backend.app.services.answer_generation import (
     MissingGroqAPIKeyError,
 )
 from backend.app.services.document_chunker import DocumentChunk
+from backend.app.services.knowledge_retrieval import TOP_K
 from backend.app.services.vector_store import SearchResult, VectorStoreError
 
 
@@ -32,7 +36,7 @@ def make_result() -> SearchResult:
     return SearchResult(
         chunk=DocumentChunk(
             text="A teammate must approve the pull request.",
-            source_path="C:/private/documents/code_review.md",
+            source_path="code_review.md",
             document_name="code_review.md",
             page_number=None,
             chunk_index=2,
@@ -48,7 +52,11 @@ class FakeVectorStore:
         self.top_ks: list[int] = []
         self.error: Exception | None = None
 
-    def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
+    def open_snapshot(self, snapshot_name: str):
+        assert snapshot_name == "snapshot-test"
+        return self
+
+    def search(self, query: str, top_k: int = 5, *, allowed_source_paths: set[str]) -> list[SearchResult]:
         self.questions.append(query)
         self.top_ks.append(top_k)
         if self.error is not None:
@@ -88,9 +96,10 @@ def set_current_user_role(role: str) -> None:
 
 
 @pytest.fixture
-def api_client() -> Iterator[
+def api_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[
     tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService]
 ]:
+    monkeypatch.setattr(coworker_budget, "rate_limiter", coworker_budget.CoworkerRateLimiter())
     vector_store = FakeVectorStore()
     answer_service = FakeAnswerGenerationService()
 
@@ -113,6 +122,18 @@ def api_client() -> Iterator[
         autoflush=False,
         autocommit=False,
     )
+
+    with test_session_factory() as db:
+        db.add(Employee(
+            id=1,
+            name="Test Employee",
+            email="knowledge-employee@example.test",
+            department="Engineering",
+            role="Developer",
+            is_active=True,
+        ))
+        db.add(KnowledgeIndexGeneration(id=1, snapshot_name="snapshot-test"))
+        db.commit()
 
     previous_overrides = app.dependency_overrides.copy()
 
@@ -162,10 +183,10 @@ def test_ask_returns_answer_and_preserves_citation_metadata(
     }
     assert set(response.json()) == {"answer", "status", "sources"}
     assert vector_store.questions == ["What is the code review policy?"]
-    assert vector_store.top_ks == [knowledge_route.TOP_K]
+    assert vector_store.top_ks == [TOP_K]
     assert answer_service.questions == ["What is the code review policy?"]
-    assert answer_service.results[0] is results
-    assert "C:/private/documents" not in response.text
+    assert answer_service.results[0] == results
+    assert "source_path" not in response.text
 
 
 @pytest.mark.parametrize("role", ["employee", "manager", "admin"])
@@ -248,33 +269,30 @@ def test_ask_rejects_empty_whitespace_and_overlong_questions(
 
 
 def test_missing_vector_index_returns_safe_service_error(
+    api_client: tuple[TestClient, FakeVectorStore, FakeAnswerGenerationService],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class MissingIndexStore:
-        def load(self) -> None:
+        def open_snapshot(self, snapshot_name: str):
             raise VectorStoreError("private index path or details")
 
-    previous_overrides = app.dependency_overrides.copy()
-    app.dependency_overrides.pop(get_vector_store, None)
-    set_current_user_role("employee")
+    client, _, _ = api_client
+    app.dependency_overrides.pop(get_vector_store)
     monkeypatch.setattr(knowledge_route, "VectorStore", MissingIndexStore)
     get_vector_store.cache_clear()
     try:
-        with TestClient(app) as client:
-            response = client.post(
-                "/knowledge/ask", json={"question": "A valid question?"}
-            )
+        response = client.post(
+            "/knowledge/ask", json={"question": "A valid question?"}
+        )
     finally:
         get_vector_store.cache_clear()
-        app.dependency_overrides.clear()
-        app.dependency_overrides.update(previous_overrides)
 
     assert response.status_code == 503
     assert response.json() == {"detail": "The knowledge index is unavailable."}
     assert "private" not in response.text
 
 
-def test_loaded_vector_store_is_cached_and_not_reloaded(
+def test_vector_store_handle_is_cached_without_loading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class LoadableStore:
@@ -301,7 +319,7 @@ def test_loaded_vector_store_is_cached_and_not_reloaded(
 
     assert first is second
     assert len(instances) == 1
-    assert instances[0].load_calls == 1
+    assert instances[0].load_calls == 0
 
 
 def test_retrieval_failure_returns_safe_error_and_skips_answer_generation(

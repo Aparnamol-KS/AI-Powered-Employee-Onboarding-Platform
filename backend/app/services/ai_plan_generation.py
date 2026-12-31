@@ -94,11 +94,18 @@ class AIPlanGenerationService:
         self,
         employee: Employee,
         vector_store: VectorStore,
+        *,
+        allowed_source_paths: set[str] | None = None,
     ) -> OnboardingPlanDraftResponse:
         employee_context = build_employee_plan_context(employee)
         try:
             query = build_plan_retrieval_query(employee_context)
-            retrieved = vector_store.search(query, top_k=PLAN_CONTEXT_TOP_K)
+            if allowed_source_paths is None:
+                retrieved = vector_store.search(query, top_k=PLAN_CONTEXT_TOP_K)
+            else:
+                retrieved = vector_store.search(
+                    query, top_k=PLAN_CONTEXT_TOP_K, allowed_source_paths=allowed_source_paths
+                )
             if not isinstance(retrieved, list) or any(
                 not isinstance(result, SearchResult) for result in retrieved
             ):

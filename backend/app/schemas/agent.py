@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from backend.app.schemas.knowledge import KnowledgeSourceResponse
 
 MAX_AGENT_MESSAGE_LENGTH = 4000
 
@@ -19,3 +23,5 @@ class AgentChatRequest(BaseModel):
 
 class AgentChatResponse(BaseModel):
     response: str
+    status: Literal["answered", "insufficient_context"] | None = None
+    sources: list[KnowledgeSourceResponse] | None = None

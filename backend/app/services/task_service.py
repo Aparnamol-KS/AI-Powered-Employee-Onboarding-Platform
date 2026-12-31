@@ -99,14 +99,16 @@ def recommend_next_task(db: Session, plan_id: int) -> Task | None:
     return db.scalar(statement)
 
 
-def list_employee_tasks(db: Session, employee_id: int) -> list[Task]:
+def list_employee_tasks(
+    db: Session, employee_id: int, *, limit: int | None = None
+) -> list[Task]:
     statement = (
         select(Task)
         .join(OnboardingPlan, Task.plan_id == OnboardingPlan.id)
         .where(OnboardingPlan.employee_id == employee_id)
         .order_by(OnboardingPlan.id, Task.position, Task.id)
     )
-    return list(db.scalars(statement).all())
+    return list(db.scalars(statement.limit(limit)).all())
 
 
 def recommend_employee_next_task(db: Session, employee_id: int) -> Task | None:

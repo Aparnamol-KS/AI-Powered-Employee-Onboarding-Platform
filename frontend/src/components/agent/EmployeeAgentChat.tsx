@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { SourceList } from '../knowledge/SourceList'
+import type { KnowledgeSource } from '../../types/knowledge'
 import { MarkdownResponse } from './MarkdownResponse'
 import { sendAgentMessage } from '../../services/agentApi'
 import { getApiErrorMessage, getApiErrorStatus } from '../../utils/apiErrors'
@@ -7,6 +9,7 @@ type ChatEntry = {
   id: string
   role: 'employee' | 'assistant'
   text: string
+  sources?: KnowledgeSource[]
 }
 
 type EmployeeAgentChatProps = {
@@ -50,7 +53,7 @@ export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentCha
 
     try {
       const result = await sendAgentMessage(message)
-      setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', text: result.response }])
+      setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', text: result.response, sources: result.sources }])
     } catch (requestError) {
       setError({ message: getErrorMessage(requestError), prompt: message })
     } finally {
@@ -101,6 +104,7 @@ export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentCha
           <div key={message.id} className="min-w-0">
             <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-300">AI Coworker</p>
             <MarkdownResponse content={message.text} />
+            {message.sources && <SourceList sources={message.sources} />}
           </div>
         ))}
         {loading && (

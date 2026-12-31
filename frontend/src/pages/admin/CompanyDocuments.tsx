@@ -3,9 +3,10 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   deleteCompanyDocument,
   getCompanyDocuments,
+  rebuildCompanyIndex,
   uploadCompanyDocument,
 } from '../../services/companyDocumentApi'
-import type { CompanyDocument } from '../../types/companyDocument'
+import type { CompanyDocument, DocumentVisibility } from '../../types/companyDocument'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 const ALLOWED_EXTENSIONS = ['.pdf', '.docx', '.txt']
@@ -33,6 +34,7 @@ export default function CompanyDocuments() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [retry, setRetry] = useState(0)
+  const [visibility, setVisibility] = useState<DocumentVisibility | ''>('')
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export default function CompanyDocuments() {
 
   async function submitFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    if (!file) return
+    if (!file || !visibility) return
     setError('')
     setNotice('')
     const extension = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`
@@ -76,11 +78,11 @@ export default function CompanyDocuments() {
     setBusy(true)
     setProgress(0)
     try {
-      const saved = await uploadCompanyDocument(file, setProgress)
+      const saved = await uploadCompanyDocument(file, visibility, setProgress)
       setDocuments((current) => [saved, ...current.filter((item) => item.id !== saved.id)])
       setNotice(`“${saved.document_name}” is ready for Knowledge Assistant searches.`)
     } catch (reason: unknown) {
-      setError(errorMessage(reason, 'The document could not be processed. The current version, if any, was preserved.'))
+      setError(errorMessage(reason, 'Could not confirm the document update. Refresh the document list before retrying.'))
       try {
         setDocuments(await getCompanyDocuments())
       } catch {
@@ -90,6 +92,20 @@ export default function CompanyDocuments() {
       setBusy(false)
       setProgress(null)
       event.target.value = ''
+    }
+  }
+
+  async function rebuildIndex() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await rebuildCompanyIndex()
+      setNotice('The knowledge index was rebuilt.')
+    } catch (reason: unknown) {
+      setError(errorMessage(reason, 'Could not rebuild the knowledge index.'))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -109,6 +125,11 @@ export default function CompanyDocuments() {
     }
   }
 
+  const audienceLabel: Record<DocumentVisibility, string> = {
+    company: 'All eligible users',
+    management: 'Managers and admins',
+    admin: 'Admins only',
+  }
   const statusLabel: Record<CompanyDocument['status'], string> = {
     processing: 'Processing',
     completed: 'Available',
@@ -139,12 +160,26 @@ export default function CompanyDocuments() {
       <section className="rounded-xl border border-[#353943] bg-[#20232B] p-5" aria-label="Upload company document">
         <h2 className="font-medium text-[#F1F3F8]">Upload or replace a document</h2>
         <p className="mt-1 text-sm text-[#A7ADBB]">Supported formats: PDF, DOCX, and UTF-8 TXT. Maximum size: 10 MB.</p>
+        <label className="mt-4 block text-sm text-[#D4D8E1]">
+          Document audience
+          <select
+            value={visibility}
+            onChange={(event) => setVisibility(event.target.value as DocumentVisibility | '')}
+            disabled={busy}
+            className="ml-3 rounded border border-[#353943] bg-[#20232B] p-2"
+          >
+            <option value="">Choose an audience</option>
+            {Object.entries(audienceLabel).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
         <input
           ref={fileInput}
           type="file"
           accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
           onChange={(event) => void submitFile(event)}
-          disabled={busy}
+          disabled={busy || !visibility}
           aria-label="Choose a company document"
           className="mt-4 block w-full text-sm text-[#D4D8E1] file:mr-3 file:rounded-lg file:border-0 file:bg-indigo-500 file:px-4 file:py-2 file:font-medium file:text-white hover:file:bg-indigo-400 disabled:opacity-60"
         />
@@ -152,7 +187,17 @@ export default function CompanyDocuments() {
       </section>
 
       <section className="rounded-xl border border-[#353943] bg-[#20232B] p-5" aria-labelledby="document-list-title">
-        <h2 id="document-list-title" className="font-medium text-[#F1F3F8]">Managed documents</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="document-list-title" className="font-medium text-[#F1F3F8]">Managed documents</h2>
+          <button
+            type="button"
+            onClick={() => void rebuildIndex()}
+            disabled={busy}
+            className="rounded-lg border border-[#454B58] px-3 py-1.5 text-xs text-[#D4D8E1] disabled:opacity-50"
+          >
+            Rebuild knowledge index
+          </button>
+        </div>
         {loading ? <p className="py-6 text-sm text-[#A7ADBB]" role="status">Loading documents…</p> : documents.length === 0 ? (
           <p className="py-6 text-sm text-[#A7ADBB]">No administrator-managed documents yet. Existing built-in knowledge documents are unaffected.</p>
         ) : (
@@ -162,6 +207,9 @@ export default function CompanyDocuments() {
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-medium text-[#F1F3F8]">{document.document_name}</p>
                   <p className="mt-1 text-xs text-[#858C9A]">{document.media_type} · {formatSize(document.file_size)} · Uploaded {new Date(document.uploaded_at).toLocaleDateString()}</p>
+                  <p className="mt-1 text-xs text-[#A7ADBB]">
+                    {document.visibility ? audienceLabel[document.visibility] : 'Hidden until an audience is assigned'}
+                  </p>
                   {document.last_error && <p className="mt-1 text-xs text-amber-200">{document.last_error}</p>}
                 </div>
                 <div className="flex items-center gap-3">

@@ -2,10 +2,13 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
+from groq import Groq
 
 from backend.app.services.answer_generation import (
     ABSTENTION_ANSWER,
+    CONFLICT_ABSTENTION_ANSWER,
     DEFAULT_GROQ_MODEL,
     AnswerGenerationError,
     AnswerGenerationService,
@@ -125,7 +128,7 @@ def test_insufficient_context_returns_explicit_abstention_without_sources() -> N
     assert response.answer == ABSTENTION_ANSWER
     assert response.status == "insufficient_context"
     assert response.sources == []
-    assert "non-empty string for both statuses" in client.calls[0]["messages"][0]["content"]
+    assert "answer (a non-empty string)" in client.calls[0]["messages"][0]["content"]
 
 
 @pytest.mark.parametrize("answer", [None, "", " \t\n"])
@@ -313,3 +316,47 @@ def test_citations_are_deduplicated_by_public_source_metadata() -> None:
     response = AnswerGenerationService(groq_client=client).generate_answer("Question?", results)
 
     assert response.sources == [AnswerSource("guide.md", None, 0)]
+
+
+def test_transport_timeout_retries_once_with_bounded_groq_options(monkeypatch):
+    calls = []
+
+    def always_timeout(request: httpx.Request):
+        calls.append(request)
+        raise httpx.ReadTimeout("mock timeout", request=request)
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-only-key")
+    with httpx.Client(transport=httpx.MockTransport(always_timeout)) as http_client:
+        monkeypatch.setattr(
+            "groq.Groq", lambda **kwargs: Groq(http_client=http_client, **kwargs)
+        )
+        with pytest.raises(AnswerGenerationError, match="Groq API request failed"):
+            AnswerGenerationService().generate_answer("Question?", [make_result("Evidence")])
+
+    assert len(calls) == 2
+    for call in calls:
+        assert all(timeout == 8.0 for timeout in call.extensions["timeout"].values())
+        assert json.loads(call.content)["max_completion_tokens"] == 1024
+
+
+def test_conflicting_evidence_returns_a_canonical_refusal():
+    client = fake_client_for(
+        status="conflicting_context",
+        answer="Pick the longer allowance.",
+        source_ids=["P1", "P2"],
+    )
+    service = AnswerGenerationService(groq_client=client)
+
+    answer = service.generate_answer(
+        "What is the allowance?",
+        [
+            make_result("The allowance is five days.", document_name="handbook.md"),
+            make_result("The allowance is ten days.", document_name="department-guide.md"),
+        ],
+    )
+
+    assert answer.status == "insufficient_context"
+    assert answer.answer == CONFLICT_ABSTENTION_ANSWER
+    assert [source.document_name for source in answer.sources] == [
+        "handbook.md", "department-guide.md"
+    ]

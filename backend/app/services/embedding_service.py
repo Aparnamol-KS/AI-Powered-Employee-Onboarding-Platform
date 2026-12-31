@@ -5,6 +5,7 @@ import numpy as np
 from backend.app.services.document_chunker import DocumentChunk
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
+MODEL_REVISION = "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
 QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 BATCH_SIZE = 8
 EMBEDDING_DIMENSION = 384
@@ -15,8 +16,9 @@ class EmbeddingServiceError(RuntimeError):
 
 
 class EmbeddingService:
-    def __init__(self, model_name: str = MODEL_NAME) -> None:
+    def __init__(self, model_name: str = MODEL_NAME, revision: str | None = None) -> None:
         self.model_name = model_name
+        self.model_revision = revision or (MODEL_REVISION if model_name == MODEL_NAME else None)
         self._model: Any | None = None
 
     def _get_model(self) -> Any:
@@ -24,7 +26,9 @@ class EmbeddingService:
             try:
                 from sentence_transformers import SentenceTransformer
 
-                model = SentenceTransformer(self.model_name, device="cpu")
+                model = SentenceTransformer(
+                    self.model_name, device="cpu", revision=self.model_revision
+                )
             except Exception as exc:
                 raise EmbeddingServiceError(
                     f"Could not load embedding model '{self.model_name}' on CPU: {exc}"

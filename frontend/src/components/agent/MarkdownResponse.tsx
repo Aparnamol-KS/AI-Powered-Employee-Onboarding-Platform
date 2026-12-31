@@ -73,7 +73,7 @@ function normalizeEscapedMarkdown(markdown: string): string {
 export function MarkdownResponse({ content }: { content: string }) {
   return (
     <div className="agent-markdown min-w-0 max-w-[72ch] text-sm leading-6 text-[#E2E5EC]">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{normalizeEscapedMarkdown(content)}</ReactMarkdown>
+      <ReactMarkdown disallowedElements={['img']} remarkPlugins={[remarkGfm]}>{normalizeEscapedMarkdown(content)}</ReactMarkdown>
     </div>
   )
 }

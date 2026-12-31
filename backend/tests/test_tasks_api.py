@@ -545,6 +545,11 @@ def test_employee_can_access_own_plan_and_task_but_not_another_employee(
     assert client.get(f"/plans/{other_plan_id}/tasks/next").status_code == 404
     assert other_employee_id != own_employee_id
 
+    completion = client.post(f"/tasks/{other_task['id']}/complete")
+    assert completion.status_code == 404
+    with test_session_factory() as db:
+        assert db.get(Task, other_task["id"]).status == "pending"
+
 
 def test_manager_can_access_only_assigned_employee_resources(
     client: TestClient,

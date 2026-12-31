@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 
 from backend.app.services.document_chunker import DocumentChunk
-from backend.app.services.embedding_service import EMBEDDING_DIMENSION
+from backend.app.services.embedding_service import EMBEDDING_DIMENSION, MODEL_NAME, MODEL_REVISION
 from backend.app.services.vector_store import (
     METADATA_FORMAT_VERSION,
     SearchResult,
@@ -18,6 +19,9 @@ from backend.app.services import vector_store as vector_store_module
 
 
 class FakeEmbeddingService:
+    model_name = MODEL_NAME
+    model_revision = MODEL_REVISION
+
     def __init__(self, embeddings: np.ndarray | None = None) -> None:
         self.embeddings = embeddings
         self.query_embeddings: np.ndarray | None = None
@@ -81,9 +85,9 @@ def write_snapshot(
     metadata = {
         "format_version": version,
         "dimension": dimension,
+        "embedding": store._embedding_metadata(),
         "chunks": [VectorStore._chunk_to_dict(chunk) for chunk in chunks],
     }
-    (snapshot / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
     actual_index_dimension = index_dimension if index_dimension is not None else dimension
     index = faiss.IndexFlatIP(actual_index_dimension)
     count = len(chunks) if vector_count is None else vector_count
@@ -94,6 +98,8 @@ def write_snapshot(
         if count:
             index.add(np.eye(count, actual_index_dimension, dtype=np.float32))
     faiss.write_index(index, str(snapshot / "index.faiss"))
+    metadata["index_sha256"] = hashlib.sha256((snapshot / "index.faiss").read_bytes()).hexdigest()
+    (snapshot / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
     (store.index_dir / "current.json").write_text(
         json.dumps({"snapshot": snapshot.name}), encoding="utf-8"
     )
@@ -409,3 +415,13 @@ def test_default_index_path_is_independent_of_current_working_directory(
 
     assert vector_store_module.DEFAULT_INDEX_DIRECTORY == expected
     assert store.index_dir == expected
+
+
+def test_load_rejects_snapshot_from_different_embedding_revision(tmp_path):
+    store, embeddings = make_store(tmp_path)
+    store.build_index([make_chunk(0)])
+    store.save()
+
+    embeddings.model_revision = "different-model-commit"
+    with pytest.raises(VectorStoreError, match="embedding model or version is incompatible"):
+        VectorStore(store.index_dir, embeddings).load()

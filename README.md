@@ -177,6 +177,12 @@ uv run alembic upgrade head
 uv run uvicorn backend.app.main:app --reload
 ```
 
+After applying the knowledge index generation migration, sign in as an admin and use
+**Company Documents → Rebuild knowledge index** to publish the first database-backed
+snapshot. You can use the same action to recover a missing or corrupt index. Task-only
+chat runs while the index is unavailable. All backend workers that share the database
+must also share the document uploads and FAISS snapshot directories.
+
 *Adjust the import path if your FastAPI application uses a different package layout.*
 
 ### 3. Frontend Setup

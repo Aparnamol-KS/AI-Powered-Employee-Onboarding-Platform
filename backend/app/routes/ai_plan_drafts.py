@@ -23,7 +23,8 @@ from backend.app.services.ai_plan_generation import (
     PlanDraftGenerationError,
     PlanDraftRetrievalError,
 )
-from backend.app.services.vector_store import VectorStore
+from backend.app.services.knowledge_index import KnowledgeIndexUnavailable, load_published_store
+from backend.app.services.knowledge_retrieval import allowed_knowledge_paths
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["AI onboarding plan drafts"])
@@ -55,12 +56,12 @@ def generate_ai_plan_draft(
             detail="Employee not found.",
         )
 
-    # Resolve the shared, cached knowledge index only after authentication and
-    # employee lookup, so missing employee IDs are handled without loading it.
-    vector_store: VectorStore = get_vector_store()
     try:
-        return generation_service.generate_draft(employee, vector_store)
-    except PlanDraftRetrievalError as exc:
+        vector_store = load_published_store(db, get_vector_store())
+        return generation_service.generate_draft(
+            employee, vector_store, allowed_source_paths=allowed_knowledge_paths(db, "employee")
+        )
+    except (KnowledgeIndexUnavailable, PlanDraftRetrievalError) as exc:
         logger.error(
             "AI onboarding plan context retrieval failed (%s).",
             type(exc.__cause__ or exc).__name__,

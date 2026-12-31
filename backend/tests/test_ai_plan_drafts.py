@@ -47,7 +47,7 @@ class FakeVectorStore:
         self.top_ks: list[int] = []
         self.error: Exception | None = None
 
-    def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
+    def search(self, query: str, top_k: int = 5, *, allowed_source_paths=None) -> list[SearchResult]:
         self.queries.append(query)
         self.top_ks.append(top_k)
         if self.error is not None:
@@ -123,6 +123,7 @@ def ai_plan_api_context(
     service = AIPlanGenerationService(model=model)
     previous_overrides = app.dependency_overrides.copy()
     monkeypatch.setattr(ai_plan_draft_route, "get_vector_store", lambda: vector_store)
+    monkeypatch.setattr(ai_plan_draft_route, "load_published_store", lambda db, store: store)
 
     def override_get_db() -> Iterator[Session]:
         db = test_session_factory()

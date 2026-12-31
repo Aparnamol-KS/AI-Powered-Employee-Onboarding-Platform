@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -15,10 +16,23 @@ from backend.app.services.document_chunker import DocumentChunk
 from backend.app.services.embedding_service import (
     EMBEDDING_DIMENSION,
     EmbeddingService,
+    QUERY_INSTRUCTION,
 )
 
-METADATA_FORMAT_VERSION = 1
+METADATA_FORMAT_VERSION = 2
+MANAGED_SNAPSHOT_PREFIX = "snapshot-managed-"
+MANAGED_TEMP_PREFIX = ".snapshot-managed-tmp-"
 DEFAULT_INDEX_DIRECTORY = Path(__file__).resolve().parents[3] / "data" / "vector_store"
+
+
+def sync_directory(path: Path) -> None:
+    """Flush directory entries on platforms with directory descriptors."""
+    if hasattr(os, "O_DIRECTORY"):
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
 
 @dataclass(frozen=True)
@@ -44,6 +58,7 @@ class VectorStore:
         self._loaded_snapshot_name: str | None = None
         self._loaded_from_disk = False
         self._state_lock = threading.RLock()
+        self._open_generation: tuple[str, VectorStore] | None = None
 
     def build_index(self, chunks: list[DocumentChunk]) -> None:
         if chunks:
@@ -83,7 +98,7 @@ class VectorStore:
                 f"Could not save vector index under {self.index_dir}: {cause}"
             ) from cause
 
-    def prepare_snapshot(self) -> str:
+    def prepare_snapshot(self, *, managed: bool = False) -> str:
         """Write a complete immutable snapshot without changing the active index."""
         if self._index is None:
             raise VectorStoreError("Build or load an index before saving it.")
@@ -92,18 +107,26 @@ class VectorStore:
         try:
             self.index_dir.mkdir(parents=True, exist_ok=True)
             snapshot_id = uuid.uuid4().hex
-            snapshot_name = f"snapshot-{snapshot_id}"
+            prefix = MANAGED_SNAPSHOT_PREFIX if managed else "snapshot-"
+            snapshot_name = f"{prefix}{snapshot_id}"
             snapshot_path = self.index_dir / snapshot_name
             temporary_directory = Path(
-                tempfile.mkdtemp(prefix=".snapshot-tmp-", dir=self.index_dir)
+                tempfile.mkdtemp(
+                    prefix=MANAGED_TEMP_PREFIX if managed else ".snapshot-tmp-", dir=self.index_dir
+                )
             )
 
             index_path = temporary_directory / "index.faiss"
             metadata_path = temporary_directory / "metadata.json"
             faiss.write_index(self._index, str(index_path))
+            with index_path.open("r+b") as index_file:
+                index_sha256 = hashlib.file_digest(index_file, "sha256").hexdigest()
+                os.fsync(index_file.fileno())
             metadata = {
                 "format_version": METADATA_FORMAT_VERSION,
                 "dimension": EMBEDDING_DIMENSION,
+                "embedding": self._embedding_metadata(),
+                "index_sha256": index_sha256,
                 "chunks": [self._chunk_to_dict(chunk) for chunk in self._chunks],
             }
             with metadata_path.open("w", encoding="utf-8") as metadata_file:
@@ -111,8 +134,11 @@ class VectorStore:
                 metadata_file.flush()
                 os.fsync(metadata_file.fileno())
 
+            sync_directory(temporary_directory)
             os.replace(temporary_directory, snapshot_path)
             temporary_directory = None
+            sync_directory(self.index_dir)
+            sync_directory(self.index_dir.parent)
 
             return snapshot_name
         except Exception as exc:
@@ -171,13 +197,28 @@ class VectorStore:
                 temporary_pointer.unlink(missing_ok=True)
 
     def load(self) -> None:
-        pointer_path = self.index_dir / "current.json"
         try:
-            with pointer_path.open(encoding="utf-8") as pointer_file:
-                pointer = json.load(pointer_file)
-            if not isinstance(pointer, dict) or not isinstance(pointer.get("snapshot"), str):
-                raise ValueError("current.json must contain a snapshot name.")
-            snapshot_name = pointer["snapshot"]
+            snapshot_name = self.current_snapshot()
+            if snapshot_name is None:
+                raise FileNotFoundError(self.index_dir / "current.json")
+        except (OSError, VectorStoreError) as exc:
+            raise VectorStoreError(
+                f"Could not load a valid vector index from {self.index_dir}: {exc}"
+            ) from exc
+        self._load_snapshot(snapshot_name, follow_file_pointer=True)
+
+    def open_snapshot(self, snapshot_name: str) -> "VectorStore":
+        """Return an immutable loaded generation independent of future publication."""
+        with self._state_lock:
+            if self._open_generation is not None and self._open_generation[0] == snapshot_name:
+                return self._open_generation[1]
+            store = VectorStore(self.index_dir, self.embedding_service)
+            store._load_snapshot(snapshot_name)
+            self._open_generation = (snapshot_name, store)
+            return store
+
+    def _load_snapshot(self, snapshot_name: str, *, follow_file_pointer: bool = False) -> None:
+        try:
             if Path(snapshot_name).name != snapshot_name or not snapshot_name.startswith("snapshot-"):
                 raise ValueError("current.json contains an invalid snapshot name.")
 
@@ -188,6 +229,10 @@ class VectorStore:
                 metadata = json.load(metadata_file)
 
             chunks = self._metadata_to_chunks(metadata)
+            with index_path.open("rb") as index_file:
+                index_sha256 = hashlib.file_digest(index_file, "sha256").hexdigest()
+            if metadata.get("index_sha256") != index_sha256:
+                raise ValueError("The FAISS index checksum does not match its snapshot.")
             index = faiss.read_index(str(index_path))
             if index.d != EMBEDDING_DIMENSION:
                 raise ValueError(
@@ -209,9 +254,15 @@ class VectorStore:
             self._index = index
             self._chunks = chunks
             self._loaded_snapshot_name = snapshot_name
-            self._loaded_from_disk = True
+            self._loaded_from_disk = follow_file_pointer
 
-    def search(self, query: str, top_k: int = 5) -> list[SearchResult]:
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        *,
+        allowed_source_paths: set[str] | None = None,
+    ) -> list[SearchResult]:
         if top_k <= 0:
             raise ValueError("top_k must be positive.")
         with self._state_lock:
@@ -228,6 +279,21 @@ class VectorStore:
         if index.ntotal == 0:
             return []
 
+        params = None
+        if allowed_source_paths is not None:
+            allowed_ids = np.array(
+                [
+                    position
+                    for position, chunk in enumerate(chunks)
+                    if chunk.source_path in allowed_source_paths
+                ],
+                dtype=np.int64,
+            )
+            if not allowed_ids.size:
+                return []
+            selector = faiss.IDSelectorBatch(allowed_ids)
+            params = faiss.SearchParameters(sel=selector)
+
         try:
             query_embedding = self.embedding_service.encode_query(query)
         except Exception as exc:
@@ -235,7 +301,10 @@ class VectorStore:
         self._validate_embeddings(query_embedding, 1, "query")
 
         try:
-            scores, indexes = index.search(query_embedding, top_k)
+            if params is None:
+                scores, indexes = index.search(query_embedding, top_k)
+            else:
+                scores, indexes = index.search(query_embedding, top_k, params=params)
         except Exception as exc:
             raise VectorStoreError("FAISS search failed.") from exc
 
@@ -243,9 +312,10 @@ class VectorStore:
         for score, chunk_index in zip(scores[0], indexes[0]):
             if chunk_index < 0 or chunk_index >= len(chunks):
                 continue
-            results.append(
-                SearchResult(chunk=chunks[int(chunk_index)], score=float(score))
-            )
+            chunk = chunks[int(chunk_index)]
+            if allowed_source_paths is not None and chunk.source_path not in allowed_source_paths:
+                continue
+            results.append(SearchResult(chunk=chunk, score=float(score)))
         return results
 
     @staticmethod
@@ -279,8 +349,15 @@ class VectorStore:
             "chunk_index": chunk.chunk_index,
         }
 
-    @staticmethod
-    def _metadata_to_chunks(metadata: Any) -> list[DocumentChunk]:
+    def _embedding_metadata(self) -> dict[str, str | None]:
+        return {
+            "model": self.embedding_service.model_name,
+            "revision": self.embedding_service.model_revision,
+            "query_instruction": QUERY_INSTRUCTION,
+            "normalization": "l2",
+        }
+
+    def _metadata_to_chunks(self, metadata: Any) -> list[DocumentChunk]:
         if not isinstance(metadata, dict):
             raise ValueError("Metadata must be a JSON object.")
         format_version = metadata.get("format_version")
@@ -289,6 +366,8 @@ class VectorStore:
         dimension = metadata.get("dimension")
         if type(dimension) is not int or dimension != EMBEDDING_DIMENSION:
             raise ValueError("Metadata embedding dimension is invalid.")
+        if metadata.get("embedding") != self._embedding_metadata():
+            raise ValueError("Snapshot embedding model or version is incompatible.")
         entries = metadata.get("chunks")
         if not isinstance(entries, list):
             raise ValueError("Metadata chunks must be a list.")

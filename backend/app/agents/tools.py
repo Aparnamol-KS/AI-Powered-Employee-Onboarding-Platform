@@ -1,23 +1,35 @@
-"""Employee-scoped tools for the future OnboardIQ agent workflow."""
+"""Read-only tools for the employee Coworker."""
 
 from __future__ import annotations
 
 import json
+from typing import Annotated
 
 from langchain_core.tools import BaseTool, tool
+from pydantic import Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.models import Employee, Task
+from backend.app.schemas.knowledge import MAX_QUESTION_LENGTH
 from backend.app.services.answer_generation import AnswerGenerationService
+from backend.app.services.knowledge_retrieval import search_company_knowledge
 from backend.app.services.task_service import (
-    PrerequisiteNotCompletedError,
-    TaskNotFoundError,
-    complete_employee_task,
-    get_task,
     list_employee_tasks,
     recommend_employee_next_task,
 )
 from backend.app.services.vector_store import VectorStore
+
+
+MAX_TASK_ROWS = 20
+MAX_TASK_RESPONSE_BYTES = 6000
+MAX_TASK_LABEL_CHARS = 120
+MAX_TASK_DESCRIPTION_CHARS = 240
+
+
+def _clip(value: str | None, limit: int) -> str | None:
+    if value is not None and len(value) > limit:
+        return value[: limit - 3] + "..."
+    return value
 
 
 def _prerequisite_details(task: Task) -> dict[str, object]:
@@ -30,17 +42,16 @@ def _prerequisite_details(task: Task) -> dict[str, object]:
 
     return {
         "status": prerequisite.status,
-        "title": prerequisite.title,
-        "description": prerequisite.description,
+        "title": _clip(prerequisite.title, MAX_TASK_LABEL_CHARS),
+        "description": _clip(prerequisite.description, MAX_TASK_DESCRIPTION_CHARS),
     }
 
 
 def _task_details(task: Task) -> dict[str, object]:
     return {
-        # The identifier is present only so the model can call complete_task.
         "task_id": task.id,
-        "title": task.title,
-        "description": task.description,
+        "title": _clip(task.title, MAX_TASK_LABEL_CHARS),
+        "description": _clip(task.description, MAX_TASK_DESCRIPTION_CHARS),
         "status": task.status,
         "prerequisite": _prerequisite_details(task),
     }
@@ -59,26 +70,13 @@ def create_employee_tools(
         """Return this employee's role, department, and tasks grouped by plan."""
         with session_factory() as db:
             employee = db.get(Employee, employee_id)
-            tasks = list_employee_tasks(db, employee_id)
-            plans_by_id: dict[int, dict[str, object]] = {}
+            tasks = list_employee_tasks(db, employee_id, limit=MAX_TASK_ROWS + 1)
+            plans_by_id: dict[int, list[dict[str, object]]] = {}
             plans: list[dict[str, object]] = []
-            for task in tasks:
-                if task.plan_id not in plans_by_id:
-                    plan = task.plan
-                    plan_details: dict[str, object] = {
-                        "title": plan.title,
-                        "created_at": plan.created_at.isoformat(),
-                        "tasks": [],
-                    }
-                    plans_by_id[task.plan_id] = plan_details
-                    plans.append(plan_details)
-                plan_tasks = plans_by_id[task.plan_id]["tasks"]
-                assert isinstance(plan_tasks, list)
-                plan_tasks.append(_task_details(task))
             employee_context = (
                 {
-                    "role": employee.role,
-                    "department": employee.department,
+                    "role": _clip(employee.role, MAX_TASK_LABEL_CHARS),
+                    "department": _clip(employee.department, MAX_TASK_LABEL_CHARS),
                 }
                 if employee is not None
                 else None
@@ -86,7 +84,26 @@ def create_employee_tools(
             result: dict[str, object] = {
                 "employee_context": employee_context,
                 "plans": plans,
+                "truncated": len(tasks) > MAX_TASK_ROWS,
             }
+
+            for task in tasks[:MAX_TASK_ROWS]:
+                if task.plan_id not in plans_by_id:
+                    plan_tasks: list[dict[str, object]] = []
+                    plans_by_id[task.plan_id] = plan_tasks
+                    plans.append({
+                        "title": _clip(task.plan.title, MAX_TASK_LABEL_CHARS),
+                        "created_at": task.plan.created_at.isoformat(),
+                        "tasks": plan_tasks,
+                    })
+                plan_tasks = plans_by_id[task.plan_id]
+                plan_tasks.append(_task_details(task))
+                if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_TASK_RESPONSE_BYTES:
+                    plan_tasks.pop()
+                    if not plan_tasks:
+                        plans.pop()
+                    result["truncated"] = True
+                    break
             if not plans:
                 result["message"] = "No onboarding tasks are currently assigned."
             return json.dumps(result, ensure_ascii=False)
@@ -105,7 +122,7 @@ def create_employee_tools(
                 )
             return json.dumps(
                 {
-                    "plan_title": task.plan.title,
+                    "plan_title": _clip(task.plan.title, MAX_TASK_LABEL_CHARS),
                     "plan_created_at": task.plan.created_at.isoformat(),
                     "task": _task_details(task),
                 },
@@ -113,50 +130,12 @@ def create_employee_tools(
             )
 
     @tool
-    def complete_task(task_id: int) -> str:
-        """Complete a task using its internal task_id from task results; never show that ID to the employee."""
-        with session_factory() as db:
-            try:
-                task = complete_employee_task(db, employee_id, task_id)
-            except TaskNotFoundError:
-                return json.dumps(
-                    {
-                        "status": "not_found",
-                        "message": "Task was not found for the current employee.",
-                    }
-                )
-            except PrerequisiteNotCompletedError:
-                # The service has already established task ownership before raising
-                # this exception, so this lookup can safely supply the blocker facts.
-                blocked_task = get_task(db, task_id)
-                return json.dumps(
-                    {
-                        "status": "blocked",
-                        "message": "This task cannot be completed until its prerequisite is completed.",
-                        "task_title": blocked_task.title,
-                        "prerequisite": _prerequisite_details(blocked_task),
-                    }
-                )
-
-            if task.status != "completed":
-                return json.dumps(
-                    {
-                        "status": "not_completed",
-                        "message": "The task service did not confirm completion.",
-                    }
-                )
-            return json.dumps(
-                {
-                    "status": "completed",
-                    "message": "Task completed successfully.",
-                    "task": _task_details(task),
-                }
-            )
-
-    @tool
-    def search_knowledge(question: str) -> str:
+    def search_knowledge(
+        question: Annotated[str, Field(min_length=1, max_length=MAX_QUESTION_LENGTH)],
+    ) -> str:
         """Answer a company-document question with grounded sources."""
-        search_results = vector_store.search(question, top_k=3)
+        with session_factory() as db:
+            search_results = search_company_knowledge(db, "employee", vector_store, question)
         answer = answer_generation_service.generate_answer(question, search_results)
         return json.dumps(
             {
@@ -174,4 +153,4 @@ def create_employee_tools(
             ensure_ascii=False,
         )
 
-    return [get_my_tasks, get_next_task, complete_task, search_knowledge]
+    return [get_my_tasks, get_next_task, search_knowledge]

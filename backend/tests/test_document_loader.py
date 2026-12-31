@@ -71,14 +71,14 @@ def test_load_multi_page_pdf_extracts_text_and_one_based_page_numbers(
     path = tmp_path / "handbook.pdf"
     path.write_bytes(b"placeholder pdf")
     pages = [
-        SimpleNamespace(extract_text=lambda: "Page one text."),
-        SimpleNamespace(extract_text=lambda: "Page two text."),
-        SimpleNamespace(extract_text=lambda: "Page three text."),
+        SimpleNamespace(get=lambda key: None, extract_text=lambda: "Page one text."),
+        SimpleNamespace(get=lambda key: None, extract_text=lambda: "Page two text."),
+        SimpleNamespace(get=lambda key: None, extract_text=lambda: "Page three text."),
     ]
     monkeypatch.setattr(
         document_loader,
         "PdfReader",
-        lambda _path: SimpleNamespace(pages=pages),
+        lambda _path, **_kwargs: SimpleNamespace(pages=pages),
     )
 
     documents = load_document(path, tmp_path)
@@ -211,8 +211,55 @@ def test_pdf_with_no_pages_raises_load_error(
     monkeypatch.setattr(
         document_loader,
         "PdfReader",
-        lambda _path: SimpleNamespace(pages=[]),
+        lambda _path, **_kwargs: SimpleNamespace(pages=[]),
     )
 
     with pytest.raises(DocumentLoadError, match="no_pages.pdf.*no pages"):
         load_document(path, tmp_path)
+
+
+def test_text_extraction_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(document_loader, "MAX_EXTRACTED_CHARS", 10)
+    source = tmp_path / "large.txt"
+    source.write_text("a" * 11, encoding="utf-8")
+
+    with pytest.raises(DocumentLoadError, match="extraction limit"):
+        load_document(source, tmp_path)
+
+
+def test_docx_expanded_xml_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(document_loader, "MAX_DOCX_XML_BYTES", 32)
+    source = tmp_path / "large.docx"
+    with ZipFile(source, "w") as archive:
+        archive.writestr("word/document.xml", "a" * 33)
+
+    with pytest.raises(DocumentLoadError, match="extraction size limit"):
+        load_document(source, tmp_path)
+
+
+def test_pdf_page_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(document_loader, "MAX_PDF_PAGES", 1)
+    source = tmp_path / "large.pdf"
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    writer.add_blank_page(width=100, height=100)
+    writer.write(source)
+
+    with pytest.raises(DocumentLoadError, match="page limit"):
+        load_document(source, tmp_path)
+
+
+def test_pdf_stream_limit_before_extraction(tmp_path, monkeypatch):
+    monkeypatch.setattr(document_loader, "MAX_PDF_PAGE_STREAM_BYTES", 1)
+    source = tmp_path / "large.pdf"
+    source.write_bytes(b"%PDF-")
+    stream = SimpleNamespace(get_data=lambda: b"two bytes")
+    stream.get_object = lambda: stream
+    page = SimpleNamespace(
+        get=lambda key: stream,
+        extract_text=lambda: pytest.fail("Extraction must not start on an oversized stream"),
+    )
+    monkeypatch.setattr(document_loader, "PdfReader", lambda path, **kwargs: SimpleNamespace(pages=[page]))
+
+    with pytest.raises(DocumentLoadError, match="stream limit"):
+        load_document(source, tmp_path)
