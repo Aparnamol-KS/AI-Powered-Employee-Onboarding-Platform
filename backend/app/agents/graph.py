@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from sqlalchemy.orm import Session, sessionmaker
@@ -26,9 +26,25 @@ MAX_TOOL_ROUNDS = 3
 TOOL_LIMIT_RESPONSE = (
     "I couldn't complete this in one request. Try asking one question at a time."
 )
+SCOPE_RESPONSE = "I can help with your onboarding tasks and company policies and procedures."
+TASK_COMPLETION_RESPONSE = "To mark a task as complete, use My Tasks. I can help you check what to do next."
 
 EMPLOYEE_AGENT_SYSTEM_PROMPT = (
-    "You are OnboardIQ, an employee onboarding assistant. Use the available tools "
+    "You are OnboardIQ, an employee onboarding assistant. Your scope is the current "
+    "employee's onboarding and authorized company knowledge. Judge the intent of the "
+    "request in context. Company-specific Python setup, engineering standards, and "
+    "company tools are in scope, including brief questions clearly about a setup or "
+    "onboarding procedure. Standalone programming exercises, general trivia, and "
+    "requests for unauthorized data are out of scope. A superficial mention of work "
+    "or onboarding does not make an unrelated request relevant. For an out-of-scope "
+    "request, do not call a tool and reply with exactly: "
+    f"{SCOPE_RESPONSE} For mixed requests, address only the in-scope part. "
+    "Never rewrite an unrelated request into a company question to justify a tool "
+    "call. Following a tool call, answer only the in-scope intent using the tool "
+    "results. If the employee only asks to mark a task complete, do not call a tool "
+    "and reply with exactly: "
+    f"{TASK_COMPLETION_RESPONSE} "
+    "Use the available tools "
     "for company knowledge and onboarding task information. Call one tool at a time. "
     "If a task result is marked truncated, tell the employee some tasks were omitted. For questions "
     "about this employee's role, department, onboarding plans, completed or pending "
@@ -122,6 +138,15 @@ def create_employee_agent_graph(
             )
             if len(response.tool_calls) > 1 or completed_rounds >= MAX_TOOL_ROUNDS:
                 response = AIMessage(content=TOOL_LIMIT_RESPONSE)
+        elif isinstance(state["messages"][-1], HumanMessage):
+            # Only application-owned replies can bypass task or document grounding.
+            reply = (
+                TASK_COMPLETION_RESPONSE
+                if isinstance(response.content, str)
+                and response.content.strip() == TASK_COMPLETION_RESPONSE
+                else SCOPE_RESPONSE
+            )
+            response = AIMessage(content=reply)
         return {"messages": [response]}
 
     workflow = StateGraph(MessagesState)

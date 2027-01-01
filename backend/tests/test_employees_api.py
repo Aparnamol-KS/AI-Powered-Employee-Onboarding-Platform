@@ -686,6 +686,25 @@ def test_list_employees(client: TestClient) -> None:
     ]
 
 
+def test_admin_employee_list_includes_new_profile_without_account_or_plan(
+    client: TestClient,
+) -> None:
+    existing_id = create_employee(client)
+    initial = client.get("/employees")
+    assert initial.status_code == 200
+    assert [employee["id"] for employee in initial.json()] == [existing_id]
+
+    new_id = create_employee(client, name="New Starter", email="starter@example.com")
+
+    refreshed = client.get("/employees")
+    assert refreshed.status_code == 200
+    assert [employee["id"] for employee in refreshed.json()] == [existing_id, new_id]
+    assert refreshed.json()[-1]["account_status"] == "no_account"
+    plans = client.get(f"/employees/{new_id}/plans")
+    assert plans.status_code == 200
+    assert plans.json() == []
+
+
 def as_user(*, role: str, user_id: int = 1, employee_id: int | None = None) -> None:
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
         id=user_id,

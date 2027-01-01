@@ -3,7 +3,7 @@ import { SourceList } from '../knowledge/SourceList'
 import type { KnowledgeSource } from '../../types/knowledge'
 import { MarkdownResponse } from './MarkdownResponse'
 import { sendAgentMessage } from '../../services/agentApi'
-import { getApiErrorMessage, getApiErrorStatus } from '../../utils/apiErrors'
+import { getApiErrorMessage } from '../../utils/apiErrors'
 
 type ChatEntry = {
   id: string
@@ -12,22 +12,7 @@ type ChatEntry = {
   sources?: KnowledgeSource[]
 }
 
-type EmployeeAgentChatProps = {
-  onRequestSettled: () => Promise<void>
-}
-
-function getErrorMessage(error: unknown): string {
-  if (getApiErrorStatus(error) === 409) {
-    return `Task completion was blocked: ${getApiErrorMessage(error, 'the prerequisite is not complete yet.')}`
-  }
-
-  return getApiErrorMessage(
-    error,
-    'The AI Coworker could not complete that request. Please try again.',
-  )
-}
-
-export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentChatProps) {
+export default function EmployeeAgentChat() {
   const [messages, setMessages] = useState<ChatEntry[]>([])
   const [draft, setDraft] = useState('')
   const [loading, setLoading] = useState(false)
@@ -55,16 +40,13 @@ export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentCha
       const result = await sendAgentMessage(message)
       setMessages((current) => [...current, { id: crypto.randomUUID(), role: 'assistant', text: result.response, sources: result.sources }])
     } catch (requestError) {
-      setError({ message: getErrorMessage(requestError), prompt: message })
+      setError({
+        message: getApiErrorMessage(requestError, 'The AI Coworker could not complete that request. Please try again.'),
+        prompt: message,
+      })
     } finally {
-      try {
-        // The API returns assistant text, not a task-action result. Re-read persisted
-        // dashboard data rather than interpreting that text as confirmation.
-        await onRequestSettled()
-      } finally {
-        inProgress.current = false
-        setLoading(false)
-      }
+      inProgress.current = false
+      setLoading(false)
     }
   }
 
@@ -84,16 +66,16 @@ export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentCha
   }
 
   return (
-    <aside id="coworker" className="flex h-[min(72dvh,42rem)] min-h-[28rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-[#353943] bg-[#20232B] xl:sticky xl:top-5 xl:h-[calc(100dvh-2.5rem)] xl:min-h-[32rem]" aria-label="AI Coworker chat">
+    <section className="flex h-[calc(100dvh-8rem)] min-h-80 min-w-0 flex-col overflow-hidden rounded-2xl border border-[#353943] bg-[#20232B] lg:h-[calc(100dvh-4rem)]" aria-label="AI Coworker chat">
       <header className="shrink-0 border-b border-[#353943] px-4 py-3">
-        <h2 className="font-semibold text-[#F1F3F8]">AI Coworker</h2>
-        <p className="mt-0.5 text-xs text-[#A7ADBB]">Ask about onboarding or manage your tasks.</p>
+        <h1 className="text-xl font-semibold text-[#F1F3F8]">AI Coworker</h1>
+        <p className="mt-0.5 text-sm text-[#A7ADBB]">Get guidance on onboarding tasks and company procedures.</p>
       </header>
 
       <div ref={conversationRef} className="scrollbar-hidden min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4" aria-label="Conversation" aria-live="polite">
         {messages.length === 0 && (
           <p className="mx-auto max-w-xs py-8 text-center text-sm leading-6 text-[#A7ADBB]">
-            Ask a question about company information, check your tasks, or request a task update.
+            Try “How do I set up Python for work?” or “What’s my next onboarding task?”
           </p>
         )}
         {messages.map((message) => message.role === 'employee' ? (
@@ -141,6 +123,6 @@ export default function EmployeeAgentChat({ onRequestSettled }: EmployeeAgentCha
         </div>
         <p className="mt-1.5 text-[11px] text-[#858C9A]">Enter to send - Shift+Enter for a new line</p>
       </form>
-    </aside>
+    </section>
   )
 }

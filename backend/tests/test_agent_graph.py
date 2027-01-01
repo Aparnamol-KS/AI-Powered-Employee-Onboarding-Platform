@@ -11,10 +11,13 @@ from sqlalchemy.orm import sessionmaker
 from backend.app.agents.graph import (
     EMPLOYEE_AGENT_SYSTEM_PROMPT,
     MAX_TOOL_ROUNDS,
+    SCOPE_RESPONSE,
+    TASK_COMPLETION_RESPONSE,
     TOOL_LIMIT_RESPONSE,
     _create_groq_model,
     create_employee_agent_graph,
 )
+from backend.app.schemas.knowledge import KnowledgeSourceResponse
 from backend.app.services.answer_generation import AnswerGenerationService
 from backend.app.services.vector_store import VectorStore
 
@@ -105,6 +108,61 @@ def test_graph_stops_after_knowledge_tool(monkeypatch: pytest.MonkeyPatch) -> No
     result_message = result["messages"][-1]
     assert isinstance(result_message, ToolMessage)
     assert "The handbook is available in the employee portal." in result_message.content
+    assert model.invocations == 1
+
+
+@pytest.mark.parametrize(("question", "model_reply", "expected"), [
+    ("python code to print 10 number", "Use a for loop and print each number.", SCOPE_RESPONSE),
+    ("what is the capital of delhi", "Here is a geography answer.", SCOPE_RESPONSE),
+    ("Mark my Python setup complete.", TASK_COMPLETION_RESPONSE, TASK_COMPLETION_RESPONSE),
+])
+def test_first_turn_free_text_is_replaced_with_an_application_reply(question, model_reply, expected):
+    class DirectReplyModel(FakeModel):
+        def invoke(self, messages):
+            self.invocations += 1
+            return AIMessage(content=model_reply)
+
+    model = DirectReplyModel()
+    result = build_test_graph(model).invoke({"messages": [HumanMessage(content=question)]})
+
+    assert result["messages"][-1].content == expected
+    assert len(result["messages"]) == 2
+    assert model.invocations == 1
+
+
+def test_company_python_setup_uses_grounded_knowledge(monkeypatch):
+    question = "How should I set up Python for our backend onboarding?"
+
+    class SetupRequestModel(FakeModel):
+        def invoke(self, messages):
+            self.invocations += 1
+            assert self.invocations == 1
+            assert question == messages[-1].content
+            return AIMessage(content="", tool_calls=[{
+                "name": "search_knowledge",
+                "args": {"question": question},
+                "id": "python-setup",
+            }])
+
+    source = KnowledgeSourceResponse(document_name="python_setup.md", page_number=None, chunk_index=0)
+    seen_questions = []
+
+    def search(_db, _role, _store, query):
+        seen_questions.append(query)
+        return []
+
+    def answer(query, _results):
+        assert query == question
+        return SimpleNamespace(answer="Use the pinned Python version.", status="answered", sources=[source])
+
+    monkeypatch.setattr("backend.app.agents.tools.search_company_knowledge", search)
+    monkeypatch.setattr(FakeAnswerGenerationService, "generate_answer", lambda self, *args: answer(*args))
+    model = SetupRequestModel()
+    result = build_test_graph(model).invoke({"messages": [HumanMessage(content=question)]})
+
+    assert seen_questions == [question]
+    assert isinstance(result["messages"][-1], ToolMessage)
+    assert "python_setup.md" in result["messages"][-1].content
     assert model.invocations == 1
 
 

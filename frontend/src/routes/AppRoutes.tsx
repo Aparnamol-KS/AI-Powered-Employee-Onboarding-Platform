@@ -3,11 +3,16 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 
 import { useAuth } from '../components/auth/useAuth'
 import ProtectedRoute from '../components/auth/ProtectedRoute'
-import App from '../App'
+import AdminLayout from '../pages/admin/AdminLayout'
 import type { UserRole } from '../services/authApi'
 
 import Login from '../pages/Login'
 import EmployeeDashboard from '../pages/employee/EmployeeDashboard'
+import EmployeeLayout from '../pages/employee/EmployeeLayout'
+import EmployeeOnboarding from '../pages/employee/EmployeeOnboarding'
+import EmployeeProfile from '../pages/employee/EmployeeProfile'
+import EmployeeTasks from '../pages/employee/EmployeeTasks'
+import EmployeeAgentChat from '../components/agent/EmployeeAgentChat'
 import Activate from '../pages/Activate'
 
 function RoleRedirect() {
@@ -39,7 +44,14 @@ export default function AppRoutes() {
             <Route path="/activate" element={<Activate />} />
 
             <Route element={<ProtectedRoute allowedRoles={['employee']} />}>
-                <Route path="/employee" element={<EmployeeDashboard />} />
+                <Route path="/employee" element={<EmployeeLayout />}>
+                    <Route element={<EmployeeOnboarding />}>
+                        <Route index element={<EmployeeDashboard />} />
+                        <Route path="tasks" element={<EmployeeTasks />} />
+                    </Route>
+                    <Route path="coworker" element={<EmployeeAgentChat />} />
+                    <Route path="profile" element={<EmployeeProfile />} />
+                </Route>
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['manager']} />}>
@@ -47,7 +59,7 @@ export default function AppRoutes() {
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
-                <Route path="/admin/*" element={<App />} />
+                <Route path="/admin/*" element={<AdminLayout />} />
             </Route>
 
             <Route path="*" element={<RoleRedirect />} />
